@@ -1,14 +1,14 @@
-import type { Lantern, LanternPage } from "./lanterns.ts";
+import type { Wish, WishPage } from "./wishes.ts";
 
 export type SkySource = {
-  /** id가 before보다 작은 풍등을 최신순으로 size개까지, 삭제되지 않은 전체 개수와 함께 가져옵니다. */
-  page: (before: number | null, size: number) => Promise<LanternPage>;
-  byIds: (ids: number[]) => Promise<Lantern[]>;
+  /** id가 before보다 작은 소원을 최신순으로 size개까지, 삭제되지 않은 전체 개수와 함께 가져옵니다. */
+  page: (before: number | null, size: number) => Promise<WishPage>;
+  byIds: (ids: number[]) => Promise<Wish[]>;
 };
 
 export type Sky = {
   /** 최신순 */
-  items: Lantern[];
+  items: Wish[];
   total: number;
   /** 첫 전체 조회가 끝났는지 */
   ready: boolean;
@@ -21,22 +21,22 @@ const fullGap = 8000;
 
 export const emptySky: Sky = { items: [], total: 0, ready: false, offline: false };
 
-function same(a: Lantern | undefined, b: Lantern) {
-  return a !== undefined && a.color === b.color && a.nickname === b.nickname && a.memo === b.memo;
+function same(a: Wish | undefined, b: Wish) {
+  return a !== undefined && a.nickname === b.nickname && a.memo === b.memo;
 }
 
 /**
- * 하늘의 모든 풍등을 id로 하나씩만 들고 있습니다.
+ * 하늘의 모든 소원을 id로 하나씩만 들고 있습니다.
  * 평소에는 최신 변경만 받고, 개수가 맞지 않으면 삭제가 있었다고 보고 전체를 다시 맞춥니다.
  */
 export class SkyStore {
-  private map = new Map<number, Lantern>();
+  private map = new Map<number, Wish>();
   private sky = emptySky;
   private listeners = new Set<() => void>();
   private queue: Promise<void> = Promise.resolve();
   private polling = false;
   private lastFull = -Infinity;
-  /** 조회하는 사이에 이 브라우저가 직접 바꾼 풍등입니다. 늦게 도착한 옛 응답이 덮지 못하게 합니다. */
+  /** 조회하는 사이에 이 브라우저가 직접 바꾼 소원입니다. 늦게 도착한 옛 응답이 덮지 못하게 합니다. */
   private touched = new Set<number>();
   private source: SkySource;
   private now: () => number;
@@ -53,10 +53,10 @@ export class SkyStore {
     return () => { this.listeners.delete(listener); };
   };
 
-  /** 저장 응답으로 받은 내 풍등을 바로 반영합니다. */
-  put(lantern: Lantern) {
-    this.touched.add(lantern.id);
-    this.map.set(lantern.id, lantern);
+  /** 저장 응답으로 받은 내 소원을 바로 반영합니다. */
+  put(wish: Wish) {
+    this.touched.add(wish.id);
+    this.map.set(wish.id, wish);
     this.publish({});
   }
 
@@ -103,7 +103,7 @@ export class SkyStore {
     return this.queue;
   }
 
-  private merge(items: Lantern[]) {
+  private merge(items: Wish[]) {
     let changed = false;
     for (const item of items) {
       if (this.touched.has(item.id) || same(this.map.get(item.id), item)) continue;
@@ -118,7 +118,7 @@ export class SkyStore {
     let before: number | null = null;
     let total = 0;
     for (;;) {
-      const page: LanternPage = await this.source.page(before, recentPage);
+      const page: WishPage = await this.source.page(before, recentPage);
       if (before === null) total = page.total;
       const last = page.items.at(-1);
       const met = !last || page.items.length < recentPage || this.map.has(last.id);
@@ -135,7 +135,7 @@ export class SkyStore {
     const seen = new Set<number>();
     let before: number | null = null;
     for (;;) {
-      const page: LanternPage = await this.source.page(before, fullPage);
+      const page: WishPage = await this.source.page(before, fullPage);
       for (const item of page.items) seen.add(item.id);
       const changed = this.merge(page.items);
       if (!this.sky.ready) this.publish({ offline: false, total: Math.max(page.total, this.map.size) }, changed);

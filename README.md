@@ -1,6 +1,6 @@
-# 해돋이 소원, 풍등 하늘
+# 해돋이 소원, 밤하늘 소원
 
-로그인 없이 모두가 하나의 3D 하늘에 2027년 소원을 풍등으로 띄우는 웹앱입니다. 소원 하나가 풍등 하나이고, 2027년 1월 1일 0시(한국 시각)에 새해 연출과 함께 해가 뜹니다. 그 뒤에도 해돋이 하늘에서 계속 소원을 띄울 수 있습니다.
+로그인 없이 모두가 하나의 3D 밤하늘에 2027년 소원을 별로 남기는 웹앱입니다. 소원 하나가 별 하나이고, 2027년 1월 1일 0시(한국 시각)에 폭죽이 터지고 해가 뜹니다. 그 뒤에도 해돋이 하늘에서 계속 소원을 남길 수 있습니다.
 
 Next.js 16, React 19, TypeScript, Tailwind CSS v4, React Three Fiber, Supabase를 씁니다.
 
@@ -15,9 +15,9 @@ Node.js 22.18 이상과 pnpm이 필요합니다.
 
 ### Supabase 준비
 
-1. Supabase에서 새 프로젝트를 만듭니다.
+1. Supabase에서 이 앱 전용 새 프로젝트를 만듭니다. 다른 앱의 프로젝트는 쓰지 않습니다.
 2. SQL Editor에 `supabase/schema.sql` 전체를 붙여 넣고 한 번 실행합니다. 테이블, 수정 트리거, 읽기 권한, 실시간 등록이 순서대로 만들어지고, 다시 실행해도 데이터가 지워지지 않습니다.
-3. Table Editor에 `lanterns` 테이블이 보이는지 확인합니다.
+3. Table Editor에 `wishes` 테이블이 보이는지 확인합니다.
 4. 프로젝트 설정의 API 화면에서 주소, 공개 키, 비밀 키를 확인합니다.
 
 ### 환경 변수
@@ -55,21 +55,21 @@ pnpm build
 - 시간대가 있는 ISO 문자열만 받습니다. `+`는 주소에서 `%2B`로 적습니다.
 - 테스트 재생 기록은 실제 기록과 따로 저장하고 `testReset=1`로 지웁니다.
 
-### 풍등이 많을 때 확인
+### 별이 많을 때 확인
 
-`/?fake=1000`은 가상 풍등 1,000개를 보여 줍니다. `pnpm dev`에서만 동작하고 DB에 저장하지 않습니다.
+`/?fake=1000`은 가상 별 1,000개를 보여 줍니다. `pnpm dev`에서만 동작하고 DB에 저장하지 않습니다.
 
 ## 부적절한 글 숨기기
 
-`/admin`에서 숨기거나 복구합니다. 숨긴 풍등은 하늘, 목록, 개수에서 빠지고 작성자는 수정하거나 다시 띄울 수 없습니다. 관리자 화면을 쓸 수 없을 때는 SQL Editor에서 직접 처리합니다.
+`/admin`에서 숨기거나 복구합니다. 숨긴 소원은 하늘, 목록, 개수에서 빠지고 작성자는 수정하거나 다시 남길 수 없습니다. 관리자 화면을 쓸 수 없을 때는 SQL Editor에서 직접 처리합니다.
 
 ```sql
 -- 번호 확인
-select id, nickname, memo, created_at, deleted_at from public.lanterns order by id desc limit 50;
+select id, nickname, memo, created_at, deleted_at from public.wishes order by id desc limit 50;
 -- 숨기기
-update public.lanterns set deleted_at = now() where id = 123;
+update public.wishes set deleted_at = now() where id = 123;
 -- 복구
-update public.lanterns set deleted_at = null where id = 123;
+update public.wishes set deleted_at = null where id = 123;
 ```
 
 이미 열려 있는 화면에서는 몇 초에서 길게는 1분 안에 사라집니다.
@@ -77,23 +77,23 @@ update public.lanterns set deleted_at = null where id = 123;
 ## Vercel 배포
 
 1. 저장소를 Vercel 프로젝트로 가져옵니다. 프레임워크는 Next.js로 자동 인식됩니다.
-2. Settings의 Environment Variables에 위 환경 변수를 넣습니다. Preview에서도 확인하려면 Preview 환경에도 넣습니다. Preview가 운영 DB를 쓰면 시험 삼아 띄운 풍등도 실제 하늘에 보입니다.
+2. Settings의 Environment Variables에 위 환경 변수를 넣습니다. Preview에서도 확인하려면 Preview 환경에도 넣습니다. Preview가 운영 DB를 쓰면 시험 삼아 남긴 소원도 실제 하늘에 보입니다.
 3. 도메인이 정해지면 `NEXT_PUBLIC_SITE_URL`에 `https://`를 포함해 적습니다. 비워 두면 공유 주소는 접속한 주소를, OG 이미지는 Vercel 운영 주소를 씁니다.
 4. 배포한 뒤 환경 변수를 바꾸면 다시 배포해야 반영됩니다.
 
-등록 횟수 제한은 서버 인스턴스의 메모리에 두는 간단한 방식이라 인스턴스가 여러 개면 느슨해집니다. 도배가 생기면 Vercel Firewall의 rate limit 규칙을 `/api/lanterns`에 추가하세요.
+등록 횟수 제한은 서버 인스턴스의 메모리에 두는 간단한 방식이라 인스턴스가 여러 개면 느슨해집니다. 도배가 생기면 Vercel Firewall의 rate limit 규칙을 `/api/wishes`에 추가하세요.
 
 ## 12월 31일 배포 전 확인
 
 운영 주소를 실제 휴대폰으로 열어 확인합니다. 가능하면 iPhone Safari, Android Chrome, Threads 앱 안의 브라우저에서 모두 봅니다.
 
-- [ ] 첫 화면에 3D 하늘과 카운트다운이 보이고, 한 손가락 회전과 두 손가락 확대가 됩니다.
-- [ ] 돌리거나 확대할 때 페이지가 함께 움직이지 않습니다.
-- [ ] 키보드가 올라와도 닉네임, 소원 입력칸과 "하늘에 띄우기" 버튼이 보입니다.
-- [ ] 풍등을 띄우면 다른 휴대폰에서도 몇 초 안에 떠오릅니다.
-- [ ] 새로고침해도 내 풍등이 남아 있고 수정할 수 있습니다.
-- [ ] 풍등을 누르면 소원이 열리고, 드래그할 때는 열리지 않습니다.
-- [ ] `/admin`에서 시험용 풍등을 숨기면 하늘과 개수에서 빠집니다.
+- [ ] 첫 화면에 3D 밤하늘과 카운트다운이 보이고, 한 손가락으로 360도 둘러볼 수 있습니다.
+- [ ] 돌릴 때 페이지가 함께 움직이지 않고, 손을 떼면 하늘이 부드럽게 멈춥니다.
+- [ ] 키보드가 올라와도 닉네임, 소원 입력칸과 "남기기" 버튼이 보입니다.
+- [ ] 별을 남기면 다른 휴대폰에서도 몇 초 안에 나타납니다.
+- [ ] 새로고침해도 내 별이 남아 있고 수정할 수 있습니다.
+- [ ] 별을 누르면 소원이 열리고, 드래그할 때는 열리지 않습니다.
+- [ ] `/admin`에서 시험용 소원을 숨기면 하늘과 개수에서 빠집니다.
 - [ ] 운영 주소에 `testTime`을 붙여도 아무 변화가 없습니다.
 - [ ] Threads 글쓰기에 문구와 주소가 들어가고, 게시글 미리보기에 OG 이미지가 나옵니다.
 - [ ] 이미지 저장이 되고, Threads 앱 안에서는 길게 눌러 저장하는 화면이 나옵니다.

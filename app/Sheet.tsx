@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 
-export default function Sheet({ label, close, tall, children }: {
-  label: string; close: () => void; tall?: boolean; children: ReactNode;
+export default function Sheet({ label, close, tall, back, children }: {
+  label: string; close: () => void; tall?: boolean; back?: boolean; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const grab = useRef<number | null>(null);
@@ -28,15 +28,15 @@ export default function Sheet({ label, close, tall, children }: {
   }
 
   return (
-    <dialog ref={dialog} className={`sheet glass ${tall ? "tall" : ""}`} aria-label={label}
+    <dialog ref={dialog} className={`sheet ${tall ? "tall" : ""}`} aria-label={label}
       onCancel={event => { event.preventDefault(); close(); }}
       onPointerDown={event => { outside.current = event.target === dialog.current; }}
       onClick={event => { if (outside.current && event.target === dialog.current) close(); }}>
+      {back && <button className="sheet-back" type="button" aria-label="뒤로 가기" onClick={close}><ChevronLeft /></button>}
       <div className="sheet-body">
         <div className="grab" aria-hidden="true"
           onPointerDown={event => { grab.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); }}
           onPointerMove={drag} onPointerUp={drag} onPointerCancel={drag}><i /></div>
-        <button className="round sheet-close" type="button" aria-label="닫기" onClick={close}><X /></button>
         {children}
       </div>
     </dialog>

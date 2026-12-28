@@ -1,40 +1,47 @@
-export const colors = {
-  gold: { name: "금빛", hex: "#ffb84a", light: "#ffd98a", deep: "#f2922e" },
-  orange: { name: "주황", hex: "#ff8f3e", light: "#ffbb78", deep: "#e0601f" },
-  rose: { name: "장밋빛", hex: "#ff93a2", light: "#ffc2c6", deep: "#e0607c" },
-  cream: { name: "크림", hex: "#ffe6bd", light: "#fff6e2", deep: "#eebf82" },
-};
+export const tints = ["white", "warm", "blue"] as const;
 
-export type Color = keyof typeof colors;
-export type Draft = { color: Color; nickname: string; memo: string };
-export type Position = { x: number; y: number; z: number };
-export type Lantern = Draft & { id: number; createdAt: number; position: Position };
-export type LanternPage = { items: Lantern[]; total: number };
+export type Tint = (typeof tints)[number];
+export type Draft = { nickname: string; memo: string };
+export type Star = { azimuth: number; altitude: number; size: number; brightness: number; twinkleSeed: number; tint: Tint };
+export type Wish = Draft & Star & { id: number; createdAt: number };
+export type WishPage = { items: Wish[]; total: number };
 
-export type LanternRow = {
+export type WishRow = {
   id: number;
-  color: Color;
   nickname: string;
   memo: string;
-  pos_x: number;
-  pos_y: number;
-  pos_z: number;
+  azimuth: number;
+  altitude: number;
+  size: number;
+  brightness: number;
+  twinkle_seed: number;
+  tint: Tint;
   created_at: string;
 };
 
-export const publicColumns = "id, color, nickname, memo, pos_x, pos_y, pos_z, created_at";
+export const publicColumns = "id, nickname, memo, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at";
 export const limits = { nickname: 10, memo: 80 };
-export const emptyDraft: Draft = { color: "gold", nickname: "", memo: "" };
+export const emptyDraft: Draft = { nickname: "", memo: "" };
 
-export function toLantern(row: LanternRow): Lantern {
+export function toWish(row: WishRow): Wish {
   return {
     id: row.id,
-    color: row.color,
     nickname: row.nickname,
     memo: row.memo,
+    azimuth: row.azimuth,
+    altitude: row.altitude,
+    size: row.size,
+    brightness: row.brightness,
+    twinkleSeed: row.twinkle_seed,
+    tint: row.tint,
     createdAt: Date.parse(row.created_at),
-    position: { x: row.pos_x, y: row.pos_y, z: row.pos_z },
   };
+}
+
+/** 방위각과 고도를 반지름 radius인 하늘 돔의 좌표로 바꿉니다. */
+export function skyPoint({ azimuth, altitude }: Star, radius: number) {
+  const a = azimuth * Math.PI / 180, h = altitude * Math.PI / 180;
+  return { x: Math.cos(h) * Math.sin(a) * radius, y: Math.sin(h) * radius, z: -Math.cos(h) * Math.cos(a) * radius };
 }
 
 /** Postgres char_length와 같게 유니코드 코드 포인트로 셉니다. */
@@ -61,12 +68,11 @@ function clean(value: unknown, max: number) {
 /** 브라우저와 서버가 함께 쓰는 검증입니다. 통과하지 못하면 null을 돌려줍니다. */
 export function parseDraft(input: unknown): Draft | null {
   if (!input || typeof input !== "object") return null;
-  const { color, nickname, memo } = input as Record<string, unknown>;
-  if (typeof color !== "string" || !Object.hasOwn(colors, color)) return null;
+  const { nickname, memo } = input as Record<string, unknown>;
   const name = clean(nickname, limits.nickname);
   const wish = clean(memo, limits.memo);
   if (!name || !wish || name.includes("\n")) return null;
-  return { color: color as Color, nickname: name, memo: wish };
+  return { nickname: name, memo: wish };
 }
 
 export function isUuid(value: unknown): value is string {

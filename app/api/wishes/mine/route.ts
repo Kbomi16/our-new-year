@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   try {
     return Response.json(await loadMine(client, body?.visitor));
   } catch (error) {
-    console.error("lantern lookup failed", error);
-    return fail("내 풍등을 확인하지 못했어요.", 500);
+    console.error("wish lookup failed", error);
+    return fail("내 소원을 확인하지 못했어요.", 500);
   }
 }
