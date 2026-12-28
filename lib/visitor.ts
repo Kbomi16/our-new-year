@@ -1,4 +1,4 @@
-const key = "haedoji-wish:visitor";
+const key = "wish-sky:visitor";
 let fallback = "";
 
 export function readLocal(name: string) {

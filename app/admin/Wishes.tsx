@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import type { AdminLantern } from "../../lib/admin-list";
+import type { AdminWish } from "../../lib/admin-list";
 import { formatDate } from "../../lib/format";
-import { colors } from "../../lib/lanterns";
 
-export default function Lanterns({ initial, pageSize }: { initial: AdminLantern[]; pageSize: number }) {
+export default function Wishes({ initial, pageSize }: { initial: AdminWish[]; pageSize: number }) {
   const [rows, setRows] = useState(initial);
   const [more, setMore] = useState(initial.length === pageSize);
   const [busy, setBusy] = useState<number | "more" | null>(null);
@@ -27,17 +26,17 @@ export default function Lanterns({ initial, pageSize }: { initial: AdminLantern[
     return null;
   }
 
-  async function change(row: AdminLantern) {
+  async function change(row: AdminWish) {
     const action = row.deleted_at ? "restore" : "delete";
-    if (action === "delete" && !confirm(`${row.nickname}님의 풍등을 숨길까요?`)) return;
-    const result = await call<{ deletedAt: string | null }>(row.id, "/api/admin/lanterns", {
+    if (action === "delete" && !confirm(`${row.nickname}님의 소원을 숨길까요?`)) return;
+    const result = await call<{ deletedAt: string | null }>(row.id, "/api/admin/wishes", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, action }),
     });
     if (result) setRows(prev => prev.map(item => item.id === row.id ? { ...item, deleted_at: result.deletedAt } : item));
   }
 
   async function loadMore() {
-    const result = await call<{ rows: AdminLantern[] }>("more", `/api/admin/lanterns?before=${rows[rows.length - 1].id}`);
+    const result = await call<{ rows: AdminWish[] }>("more", `/api/admin/wishes?before=${rows[rows.length - 1].id}`);
     if (!result) return;
     setRows(prev => [...prev, ...result.rows]);
     setMore(result.rows.length === pageSize);
@@ -46,12 +45,12 @@ export default function Lanterns({ initial, pageSize }: { initial: AdminLantern[
   return (
     <>
       {error && <p className="admin-error" role="alert">{error}</p>}
-      {!rows.length && <p>아직 띄운 풍등이 없어요.</p>}
+      {!rows.length && <p>아직 남긴 소원이 없어요.</p>}
       <ol className="admin-list">
         {rows.map(row => (
           <li key={row.id} className={row.deleted_at ? "deleted" : undefined}>
             <div>
-              <strong>{row.nickname}</strong> <small>{colors[row.color].name}</small>
+              <strong>{row.nickname}</strong>
               <p>{row.memo}</p>
               <small>{formatDate(Date.parse(row.created_at))}{row.deleted_at && ` · 숨김 ${formatDate(Date.parse(row.deleted_at))}`}</small>
             </div>

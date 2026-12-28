@@ -1,9 +1,9 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { isUuid } from "./lanterns";
+import { isUuid } from "./wishes";
 
-const visitorCookie = "sky_visitor";
-const editCookie = "sky_edit";
+const visitorCookie = "wish_visitor";
+const editCookie = "wish_edit";
 
 const options = {
   httpOnly: true,

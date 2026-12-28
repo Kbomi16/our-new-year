@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { finalCount, newYear, parseTestTime, remaining } from "../lib/clock.ts";
+import { untilText } from "../lib/format.ts";
 import { isInAppBrowser, shareText, threadsUrl } from "../lib/share.ts";
-import { durations, stage, timelineTime } from "../lib/show.ts";
+import { durations, showStep, stage, timelineTime } from "../lib/show.ts";
 
 test("기준 시각은 기기 시간대와 상관없이 한국 시각 0시다", () => {
   assert.equal(new Date(newYear).toISOString(), "2026-12-31T15:00:00.000Z");
@@ -11,6 +12,13 @@ test("기준 시각은 기기 시간대와 상관없이 한국 시각 0시다", 
 test("남은 시간은 음수가 되지 않는다", () => {
   assert.deepEqual(remaining(newYear - (3 * 86400 + 13 * 3600 + 19 * 60 + 24) * 1000), { days: 3, hours: 13, minutes: 19, seconds: 24 });
   assert.deepEqual(remaining(newYear + 5000), { days: 0, hours: 0, minutes: 0, seconds: 0 });
+});
+
+test("카운트다운 문구는 0일 남았어요를 쓰지 않는다", () => {
+  assert.equal(untilText({ days: 3, hours: 1, minutes: 2 }), "새해까지 3일 남았어요");
+  assert.equal(untilText({ days: 0, hours: 5, minutes: 2 }), "새해까지 5시간 남았어요");
+  assert.equal(untilText({ days: 0, hours: 0, minutes: 8 }), "새해까지 8분 남았어요");
+  assert.equal(untilText({ days: 0, hours: 0, minutes: 0 }), "새해까지 1분 남았어요");
 });
 
 test("마지막 10초만 10부터 1까지 센다", () => {
@@ -36,16 +44,20 @@ test("짧은 버전도 같은 연출을 처음부터 끝까지 순서대로 지�
     }
     assert.equal(timelineTime(kind, durations[kind]), 12);
   }
-  assert.ok(durations.short >= 4 && durations.short <= 5);
-  assert.equal(stage(0).lift, 0);
-  assert.ok(stage(6.5).gather === 1 && stage(6.5).dissolve === 0 && stage(6.5).dawn === 0);
-  assert.deepEqual({ dawn: stage(12).dawn, arrive: stage(12).arrive }, { dawn: 1, arrive: 1 });
+  assert.ok(durations.short >= 5 && durations.short <= 6);
+  assert.equal(stage(0).fireworks, 1);
+  assert.equal(stage(0).dawn, 0);
+  assert.equal(showStep(2), "midnight");
+  assert.equal(showStep(6), "sunrise");
+  assert.ok(stage(6).sun > 0 && stage(6).dawn > 0);
+  assert.deepEqual({ dawn: stage(12).dawn, sun: stage(12).sun }, { dawn: 1, sun: 1 });
 });
 
 test("공유 문구와 Threads 주소를 시각과 참여 여부에 맞춘다", () => {
-  assert.equal(shareText({ dawn: false, hung: true, total: 7 }), "2027년 소원을 풍등으로 띄웠어요. 함께 하늘에 소원을 날려 보세요.");
-  assert.equal(shareText({ dawn: true, hung: false, total: 1234 }), "새해 복 많이 받으세요. 우리 함께 풍등 1,234개를 띄웠어요.");
-  assert.doesNotMatch(shareText({ dawn: false, hung: false, total: 0 }), /띄웠어요/);
+  assert.equal(shareText({ dawn: false, hung: true, total: 7 }), "2027년 소원을 밤하늘에 별로 남겼어요. 함께 소원을 남겨 보세요.");
+  assert.equal(shareText({ dawn: true, hung: false, total: 1234 }), "새해 복 많이 받으세요. 우리 함께 별 1,234개를 띄웠어요.");
+  assert.doesNotMatch(shareText({ dawn: false, hung: false, total: 0 }), /남겼어요/);
+  assert.match(shareText({ dawn: true, hung: false, total: 0 }), /첫 소원/);
   const url = new URL(threadsUrl("소원 & 덕담", "https://example.com"));
   assert.equal(url.origin + url.pathname, "https://www.threads.com/intent/post");
   assert.equal(url.searchParams.get("text"), "소원 & 덕담");

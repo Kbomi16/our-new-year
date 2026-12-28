@@ -53,9 +53,9 @@ export default function ShareSheet({ text, dawn, close, notify, poster, save }: 
         onClick={() => window.open(threadsUrl(text, shareUrl()), "_blank", "noopener,noreferrer")}>Threads에 공유하기</button>
       <div className="share-grid">
         <button type="button" onClick={copy}><Copy />링크 복사</button>
-        {canShare && <button type="button" onClick={() => native({ title: "해돋이 소원", text, url: shareUrl() })}><Share2 />다른 앱</button>}
+        {canShare && <button type="button" onClick={() => native({ title: document.title, text, url: shareUrl() })}><Share2 />다른 앱</button>}
         <button type="button" onClick={() => { void save(file); }}><Download />이미지 저장</button>
-        {canShareFile && <button type="button" onClick={() => native({ files: [file!], title: "해돋이 소원" })}><ImageUp />이미지 공유</button>}
+        {canShareFile && <button type="button" onClick={() => native({ files: [file!], title: document.title })}><ImageUp />이미지 공유</button>}
       </div>
       {link && <label className="share-link">아래 주소를 길게 눌러 복사해 주세요
         <input readOnly value={link} onFocus={event => event.target.select()} /></label>}

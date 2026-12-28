@@ -1,83 +1,107 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type Ref } from "react";
-import { OrbitControls } from "@react-three/drei";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { PerspectiveCamera, TOUCH, Vector2 } from "three";
-import type { Lantern } from "../../lib/lanterns";
-import { eye, view } from "../../lib/view";
-import { SkyScene, type Frame } from "./scene";
+import { PerspectiveCamera } from "three";
+import type { Wish } from "../../lib/wishes";
+import { eyeHeight, pitch, SkyScene, type Frame } from "./scene";
 
-export type SkyHandle = { capture: (width: number, height: number) => HTMLCanvasElement | null };
+export type SkyHandle = {
+  capture: (width: number, height: number) => HTMLCanvasElement | null;
+  /** 내 별 말풍선 위치. 매 프레임 DOM에 직접 씁니다. */
+  project: (id: number) => { x: number; y: number } | null;
+};
 
 export type SkyProps = {
-  items: Lantern[];
+  items: Wish[];
   ready: boolean;
-  mine?: number;
-  /** 가까이 데려와 강조할 풍등 */
   focus: number | null;
-  /** 카메라만 돌려 바라볼 풍등 */
-  look: number | null;
   /** 시트나 연출 때문에 조작을 막을지 */
   locked: boolean;
   frame: () => Frame;
   onOpen: (id: number) => void;
   onReady: () => void;
-  /** 테스트에서만 쓰는 고정 품질 */
   quality?: number;
   handle: Ref<SkyHandle>;
 };
 
 const tapSlop = 8;
 
-function World({ items, ready, mine, focus, look, locked, frame, onOpen, onReady, quality, handle, mobile, calm, setDpr }: SkyProps & {
+function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, handle, mobile, calm, setDpr }: SkyProps & {
   mobile: boolean; calm: boolean; setDpr: (dpr: number) => void;
 }) {
   const [world] = useState(() => new SkyScene(mobile, calm));
-  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const gl = useThree(state => state.gl);
   const scene = useThree(state => state.scene);
   const camera = useThree(state => state.camera) as PerspectiveCamera;
+  const size = useThree(state => state.size);
   const loaded = useRef(false);
   const level = useRef({ quality: quality ?? 2, seconds: 0, frames: 0, warm: 0 });
 
   useEffect(() => () => world.dispose(), [world]);
 
   useEffect(() => {
-    world.sync(items, mine, loaded.current);
+    world.sync(items, loaded.current);
     if (ready) loaded.current = true;
-  }, [world, items, mine, ready]);
+  }, [world, items, ready]);
 
   useEffect(() => { world.setFocus(focus); }, [world, focus]);
-  useEffect(() => { world.setLook(look); }, [world, look]);
   useEffect(() => { world.setQuality(level.current.quality); }, [world]);
   useEffect(() => { onReady(); }, [onReady]);
 
   useImperativeHandle(handle, () => ({
     capture: (width, height) => world.capture(gl, scene, camera, width, height),
-  }), [world, gl, scene, camera]);
+    project: id => world.project(id, camera, size.width, size.height),
+  }), [world, gl, scene, camera, size]);
 
   useEffect(() => {
     const canvas = gl.domElement;
-    const pointers = new Set<number>();
+    const pointers = new Map<number, { x: number; y: number }>();
     let start: { x: number; y: number; moved: boolean } | null = null;
     let tapped = false;
+    let pinch = 0;
+    let last = { x: 0, y: 0, t: 0 };
+    let velocity = { yaw: 0, tilt: 0 };
     function down(event: PointerEvent) {
-      pointers.add(event.pointerId);
-      if (!locked) world.release();
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      world.touch();
       if (pointers.size > 1) {
         if (start) start.moved = true;
+        const [a, b] = [...pointers.values()];
+        pinch = Math.hypot(a.x - b.x, a.y - b.y);
       } else if (event.button === 0) {
         start = { x: event.clientX, y: event.clientY, moved: false };
+        last = { x: event.clientX, y: event.clientY, t: event.timeStamp };
+        velocity = { yaw: 0, tilt: 0 };
       }
     }
     function move(event: PointerEvent) {
+      const previous = pointers.get(event.pointerId);
+      if (!previous) return;
+      const dx = event.clientX - previous.x, dy = event.clientY - previous.y;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > tapSlop) start.moved = true;
+      if (locked) return;
+      if (pointers.size === 1 && start?.moved) {
+        // 민 방향으로 하늘이 따라오도록 고개를 돌립니다.
+        const scale = camera.fov * Math.PI / 180 / canvas.clientHeight;
+        world.yaw -= dx * scale;
+        world.tilt = Math.min(pitch.max, Math.max(pitch.min, world.tilt + dy * scale));
+        const dt = Math.max(8, event.timeStamp - last.t) / 1000;
+        velocity = { yaw: -dx * scale / dt, tilt: dy * scale / dt };
+        last = { x: event.clientX, y: event.clientY, t: event.timeStamp };
+      } else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const gap = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch) camera.fov = Math.min(70, Math.max(40, camera.fov * pinch / gap));
+        pinch = gap;
+      }
     }
     function up(event: PointerEvent) {
       pointers.delete(event.pointerId);
       if (pointers.size) return;
       tapped = Boolean(start && !start.moved && event.type === "pointerup");
+      if (start?.moved && event.type === "pointerup" && !locked) world.fling(velocity.yaw, velocity.tilt);
       start = null;
     }
     // pointerup에서 시트를 열면 뒤따라오는 click이 시트 바깥을 누른 것이 되어 바로 닫힙니다.
@@ -85,15 +109,12 @@ function World({ items, ready, mine, focus, look, locked, frame, onOpen, onReady
       if (!tapped || locked) return;
       tapped = false;
       const box = canvas.getBoundingClientRect();
-      const pointer = new Vector2(
-        ((event.clientX - box.left) / box.width) * 2 - 1,
-        1 - ((event.clientY - box.top) / box.height) * 2,
-      );
-      const id = world.pick(pointer, camera, box.width, box.height);
+      const id = world.pick(camera, event.clientX - box.left, event.clientY - box.top, box.width, box.height);
       if (id !== null) onOpen(id);
     }
-    function wheel() {
-      if (!locked) world.release();
+    function wheel(event: WheelEvent) {
+      world.touch();
+      if (!locked) camera.fov = Math.min(70, Math.max(40, camera.fov + event.deltaY * 0.02));
     }
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
@@ -112,7 +133,7 @@ function World({ items, ready, mine, focus, look, locked, frame, onOpen, onReady
   }, [world, gl, camera, locked, onOpen]);
 
   useFrame((state, delta) => {
-    world.update(delta, camera, controls.current, state.size.height, state.viewport.dpr, frame());
+    world.update(delta, camera, state.size.height, state.viewport.dpr, frame(), !locked);
     const now = level.current;
     if (quality !== undefined || now.quality === 0 || delta > 0.5) return;
     now.warm += delta;
@@ -120,7 +141,6 @@ function World({ items, ready, mine, focus, look, locked, frame, onOpen, onReady
     now.seconds += delta;
     now.frames += 1;
     if (now.seconds < 2) return;
-    // 프레임이 낮으면 해상도, 반사, 빛 번짐 순서로 줄입니다.
     if (now.frames / now.seconds < 40) {
       now.quality -= 1;
       world.setQuality(now.quality);
@@ -130,17 +150,7 @@ function World({ items, ready, mine, focus, look, locked, frame, onOpen, onReady
     now.seconds = now.frames = 0;
   });
 
-  return (
-    <>
-      <primitive object={world.group} />
-      <OrbitControls ref={controls} enabled={!locked} target={[0, view.targetY, 0]}
-        enablePan={false} enableDamping dampingFactor={0.07} rotateSpeed={-0.32} zoomSpeed={0.7}
-        minDistance={view.minDistance} maxDistance={view.maxDistance}
-        minAzimuthAngle={-view.maxAzimuth} maxAzimuthAngle={view.maxAzimuth}
-        minPolarAngle={view.minPolar} maxPolarAngle={view.maxPolar}
-        touches={{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }} />
-    </>
-  );
+  return <primitive object={world.group} />;
 }
 
 export default function SkyCanvas(props: SkyProps) {
@@ -164,7 +174,7 @@ export default function SkyCanvas(props: SkyProps) {
 
   return (
     <Canvas flat linear dpr={dpr} frameloop={hidden ? "never" : "always"}
-      camera={{ position: [eye.x, eye.y, eye.z], fov: view.fov, near: 0.1, far: 700 }}
+      camera={{ position: [0, eyeHeight, 0], fov: 62, near: 0.1, far: 2000 }}
       gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}>
       <World {...props} mobile={device.mobile} calm={device.calm} setDpr={setDpr} />
     </Canvas>

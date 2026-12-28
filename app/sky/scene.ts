@@ -1,142 +1,196 @@
-import { Group, MathUtils, PerspectiveCamera, Raycaster, Spherical, Vector2, Vector3, type WebGLRenderer, type Scene } from "three";
-import type { Lantern } from "../../lib/lanterns";
-import { smooth, stage } from "../../lib/show";
-import { facing, lookAzimuth, view } from "../../lib/view";
+import {
+  MathUtils, PerspectiveCamera, Vector2, Vector3, type Scene, type WebGLRenderer,
+} from "three";
+import { Group } from "three";
+import type { Wish } from "../../lib/wishes";
+import { stage } from "../../lib/show";
 import { createBackdrop, type Shared } from "./backdrop";
-import { LanternField } from "./lanterns";
-import { NewYear, Trail } from "./particles";
+import { Fireworks } from "./fireworks";
+import { StarField } from "./stars";
 
 export type Frame = {
   /** 전체 타임라인 기준 시각. 연출 중이 아니면 null */
   show: number | null;
   /** 연출이 없을 때의 하늘. 0은 밤, 1은 해돋이 */
   dawn: number;
-  /** 마지막 10초의 밝기 */
-  bright: number;
-  /** 작성 화면이나 시트가 열려 있을 때의 전체 밝기 */
+  /** 시트가 열려 있을 때의 전체 밝기 */
   dim: number;
 };
 
-const target = new Vector3(0, view.targetY, 0);
-const forward = new Vector3();
+/** 올려다보는 각도입니다. 양수가 위쪽입니다. */
+export const pitch = { min: -0.16, max: 1.35, start: 0.22 };
+export const eyeHeight = 1.7;
 
 export class SkyScene {
   readonly group = new Group();
   private shared: Shared = {
-    uTime: { value: 0 }, uDawn: { value: 0 }, uDim: { value: 1 }, uBright: { value: 0 }, uFlash: { value: 0 },
-    uPixel: { value: 1 }, uSway: { value: 1 }, uLift: { value: 0 }, uArrive: { value: 1 }, uReturning: { value: 0 },
+    uTime: { value: 0 }, uDawn: { value: 0 }, uSun: { value: 0 }, uDim: { value: 1 }, uPixel: { value: 1 }, uCalm: { value: 0 },
   };
   private backdrop;
-  private field: LanternField;
-  private newYear: NewYear;
-  private raycaster = new Raycaster();
+  private field: StarField;
+  private fireworks: Fireworks;
   private calm: boolean;
   private started = false;
   private playing = false;
   private focus: number | null = null;
-  private look: number | null = null;
-  private pose: Spherical | null = null;
-  private aspect = 0;
-  private theta = 0;
+  /** 바라보는 방향입니다. yaw는 방위각, pitch는 올려다보는 각도입니다. */
+  yaw = 0;
+  tilt = pitch.start;
+  private goal: { yaw: number; tilt: number; fov: number } | null = null;
+  private fov = 62;
+  private idle = 0;
+  private spin = { yaw: 0, tilt: 0 };
+  private parallax = new Vector2();
 
   constructor(mobile: boolean, calm: boolean) {
     this.calm = calm;
-    this.shared.uSway.value = calm ? 0.3 : 1;
+    this.shared.uCalm.value = calm ? 1 : 0;
     this.backdrop = createBackdrop(this.shared, mobile);
-    const trail = new Trail(this.shared);
-    this.field = new LanternField(this.shared, mobile ? 120 : 200, (at, seconds) => trail.emit(at, seconds));
-    this.newYear = new NewYear(this.shared, mobile, calm);
-    this.group.add(this.backdrop.group, this.field.group, trail.mesh, this.newYear.group);
+    this.field = new StarField(this.shared);
+    this.fireworks = new Fireworks(this.shared, mobile);
+    this.group.add(this.backdrop.group, this.field.group, this.fireworks.group);
   }
 
   setQuality(quality: number) {
-    this.backdrop.setQuality(quality);
-    this.field.setQuality(quality);
+    this.field.group.children[0].visible = quality > 0;
   }
 
-  sync(items: Lantern[], mine: number | undefined, animate: boolean) {
-    this.field.sync(items, mine, animate);
+  sync(items: Wish[], animate: boolean) {
+    this.field.sync(items, animate);
   }
 
-  /** 풍등을 카메라 앞으로 데려오고 그쪽을 바라봅니다. */
+  get count() {
+    return this.field.count;
+  }
+
+  /** 사용자가 조작하면 자동 회전과 카메라 이동을 멈춥니다. */
+  touch() {
+    this.idle = 0;
+    this.spin.yaw = this.spin.tilt = 0;
+    if (!this.playing) this.goal = null;
+  }
+
+  /** 손을 뗀 뒤에도 관성으로 조금 더 돌게 합니다. */
+  fling(yaw: number, tilt: number) {
+    if (this.playing || this.goal) return;
+    this.spin.yaw = Math.max(-1.8, Math.min(1.8, yaw));
+    this.spin.tilt = Math.max(-1.2, Math.min(1.2, tilt));
+  }
+
+  /** 별을 화면 위쪽에 두고 다가가듯 확대합니다. */
   setFocus(id: number | null) {
     this.focus = id;
-    if (id === null) return this.field.setFocus(null, target);
-    this.turnTo(id);
-    this.field.setFocus(id, this.front(this.pose!, 8.6, 1.86));
-  }
-
-  /** 풍등을 데려오지 않고 카메라만 그쪽으로 돌려 조금 확대합니다. null이면 확대만 되돌립니다. */
-  setLook(id: number | null) {
-    if (id !== null) {
-      const position = this.field.position(id);
-      this.pose = new Spherical(view.lookDistance, view.polar, position ? lookAzimuth(position) : 0);
-    } else if (this.look !== null) {
-      this.pose = new Spherical(view.distance, view.polar, this.pose?.theta ?? this.theta);
+    this.field.setFocus(id);
+    this.idle = 0;
+    if (id === null) {
+      this.goal = null;
+      return;
     }
-    this.look = id;
+    const at = this.field.position(id);
+    if (!at) return;
+    const yaw = Math.atan2(at.x, -at.z);
+    const tilt = Math.asin(MathUtils.clamp(at.y / at.length(), -1, 1));
+    // 시트가 아래를 가리므로 별을 화면 위쪽에 두려고 조금 아래를 봅니다.
+    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: MathUtils.clamp(tilt - 0.16, pitch.min, pitch.max), fov: 42 };
   }
 
-  pick(pointer: Vector2, camera: PerspectiveCamera, width: number, height: number) {
+  pick(camera: PerspectiveCamera, x: number, y: number, width: number, height: number) {
     if (this.playing) return null;
-    return this.field.pick(this.raycaster, pointer, camera, width, height);
+    return this.field.pick(camera, x, y, width, height);
   }
 
-  /** 사용자가 직접 돌리기 시작하면 진행 중이던 카메라 이동을 멈춥니다. */
-  release() {
-    if (!this.playing && this.focus === null) this.pose = null;
-  }
-
-  update(delta: number, camera: PerspectiveCamera, controls: { update: () => unknown } | null, height: number, dpr: number, frame: Frame) {
+  update(delta: number, camera: PerspectiveCamera, height: number, dpr: number, frame: Frame, auto: boolean) {
     const dt = Math.min(delta, 0.1);
     const s = this.shared;
     s.uTime.value += dt;
     s.uPixel.value = (Math.min(height, 1100) / 844) * dpr;
+    const ease = this.started ? 1 - Math.exp(-dt * 2.2) : 1;
 
     const showing = frame.show !== null;
     if (showing && !this.playing) {
-      this.pose = new Spherical(view.distance, view.polar, 0);
-      this.newYear.begin(this.field.origins(), 12);
+      this.fireworks.begin(0, this.yaw);
+      this.goal = null;
     }
     this.playing = showing;
     if (frame.show !== null) {
       const now = stage(frame.show);
       s.uDawn.value = now.dawn;
-      s.uLift.value = this.calm ? 0 : now.lift;
-      s.uArrive.value = now.arrive;
-      s.uReturning.value = !this.calm && now.returning ? 1 : 0;
-      s.uFlash.value = this.newYear.update(frame.show, now.gather, now.dissolve);
-      s.uBright.value = 1 - smooth(6, 11, frame.show);
+      s.uSun.value = now.sun;
+      // 해가 뜨기 시작하면 해 쪽으로 부드럽게 돌아갑니다.
+      if (now.turn > 0) {
+        const target = this.yaw + shortWay(this.yaw, 0);
+        this.yaw += (target - this.yaw) * now.turn * (1 - Math.exp(-dt * 1.6));
+        this.tilt += (0.2 - this.tilt) * now.turn * (1 - Math.exp(-dt * 1.6));
+      }
+      this.fireworks.update(frame.show);
     } else {
-      const ease = this.started ? 1 - Math.exp(-dt * 2.6) : 1;
       s.uDawn.value += (frame.dawn - s.uDawn.value) * ease;
-      s.uBright.value += (frame.bright - s.uBright.value) * (this.started ? 1 - Math.exp(-dt * 9) : 1);
-      s.uFlash.value = this.newYear.update(null, 0, 0);
-      s.uLift.value += (0 - s.uLift.value) * ease;
-      s.uArrive.value += (1 - s.uArrive.value) * ease;
-      if (s.uArrive.value > 0.999) s.uReturning.value = 0;
+      s.uSun.value += (frame.dawn - s.uSun.value) * ease;
+      this.fireworks.update(null);
     }
     s.uDim.value += (frame.dim - s.uDim.value) * (this.started ? 1 - Math.exp(-dt * 6) : 1);
     this.started = true;
 
-    this.moveCamera(dt, camera, controls);
-    if (showing || this.aspect !== camera.aspect) {
-      this.aspect = camera.aspect;
-      const half = Math.tan(MathUtils.degToRad(view.fov / 2)) * camera.aspect;
-      this.newYear.fit(
-        this.front(new Spherical(view.distance, view.polar, 0), 20, 2.6),
-        Math.min(half * 40 * 0.84, 15),
-        Math.min(half * 44 * 0.85, 34),
-      );
+    if (this.goal) {
+      const k = 1 - Math.exp(-dt * 3.4);
+      this.yaw += (this.goal.yaw - this.yaw) * k;
+      this.tilt += (this.goal.tilt - this.tilt) * k;
+      this.fov += (this.goal.fov - this.fov) * k;
+    } else {
+      this.fov += (62 - this.fov) * (1 - Math.exp(-dt * 3));
+      if (!auto) this.spin.yaw = this.spin.tilt = 0;
+      const coast = Math.abs(this.spin.yaw) > 0.002 || Math.abs(this.spin.tilt) > 0.002;
+      if (coast) {
+        this.yaw += this.spin.yaw * dt;
+        this.tilt += this.spin.tilt * dt;
+        const decay = Math.exp(-dt * (this.calm ? 8 : 3.4));
+        this.spin.yaw *= decay;
+        this.spin.tilt *= decay;
+        this.idle = 0;
+      } else {
+        this.spin.yaw = this.spin.tilt = 0;
+        this.idle += dt;
+      }
+      // 몇 초 동안 조작이 없으면 아주 느리게 돕니다.
+      if (auto && !this.calm && !showing && this.idle > 4) this.yaw += dt * 0.012;
     }
+    this.tilt = MathUtils.clamp(this.tilt, pitch.min, pitch.max);
+
+    // 관측자 자리에서 고개를 돌리는 시점입니다. 돌 때 자리를 아주 조금 옮겨 산의 시차를 만듭니다.
+    const sway = this.calm ? 0 : 1;
+    this.parallax.x += (Math.sin(this.yaw) * 0.0 - this.parallax.x) * 0.1;
+    camera.position.set(Math.sin(this.yaw) * 0.9 * sway, eyeHeight, -Math.cos(this.yaw) * 0.9 * sway);
+    const look = new Vector3(
+      Math.sin(this.yaw) * Math.cos(this.tilt),
+      Math.sin(this.tilt),
+      -Math.cos(this.yaw) * Math.cos(this.tilt),
+    );
+    camera.lookAt(camera.position.clone().add(look));
+    if (Math.abs(camera.fov - this.fov) > 0.01) {
+      camera.fov = this.fov;
+      camera.updateProjectionMatrix();
+    }
+    this.backdrop.sky.position.copy(camera.position);
     this.field.update(dt, camera);
+  }
+
+  /** 내 별 말풍선을 놓을 화면 위치입니다. 화면 밖이거나 뒤에 있으면 null입니다. */
+  project(id: number, camera: PerspectiveCamera, width: number, height: number) {
+    const at = this.field.position(id);
+    if (!at) return null;
+    const view = at.clone().applyMatrix4(camera.matrixWorldInverse);
+    if (view.z > 0) return null;
+    at.project(camera);
+    const x = (at.x * 0.5 + 0.5) * width, y = (0.5 - at.y * 0.5) * height;
+    if (x < 0 || y < 0 || x > width || y > height) return null;
+    return { x, y };
   }
 
   /** 지금 장면을 세로 이미지로 그립니다. 그린 직후 같은 작업 안에서 복사하므로 빈 이미지가 되지 않습니다. */
   capture(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, width: number, height: number) {
     const size = gl.getSize(new Vector2());
     const dpr = gl.getPixelRatio();
-    const { aspect } = camera;
+    const { aspect, fov } = camera;
     const pixel = this.shared.uPixel.value;
     const dim = this.shared.uDim.value;
     const output = document.createElement("canvas");
@@ -146,6 +200,7 @@ export class SkyScene {
       gl.setPixelRatio(1);
       gl.setSize(width, height, false);
       camera.aspect = width / height;
+      camera.fov = 70;
       camera.updateProjectionMatrix();
       this.shared.uPixel.value = height / 844;
       this.shared.uDim.value = 1;
@@ -155,6 +210,7 @@ export class SkyScene {
       gl.setPixelRatio(dpr);
       gl.setSize(size.x, size.y, false);
       camera.aspect = aspect;
+      camera.fov = fov;
       camera.updateProjectionMatrix();
       this.shared.uPixel.value = pixel;
       this.shared.uDim.value = dim;
@@ -165,44 +221,14 @@ export class SkyScene {
 
   dispose() {
     this.field.dispose();
+    this.fireworks.dispose();
   }
+}
 
-  private turnTo(id: number) {
-    const position = this.field.position(id);
-    this.pose = new Spherical(view.distance, view.polar, position ? facing(position) : 0);
-  }
-
-  /** 주어진 시점에서 앞쪽 distance, 화면 위쪽 rise만큼 떨어진 자리입니다. */
-  private front(pose: Spherical, distance: number, rise: number) {
-    const from = new Vector3().setFromSpherical(pose).add(target);
-    forward.copy(target).sub(from).normalize();
-    const right = new Vector3().crossVectors(forward, new Vector3(0, 1, 0)).normalize();
-    const up = new Vector3().crossVectors(right, forward);
-    return from.addScaledVector(forward, distance).addScaledVector(up, rise);
-  }
-
-  private moveCamera(dt: number, camera: PerspectiveCamera, controls: { update: () => unknown } | null) {
-    if (this.pose) {
-      const now = new Spherical().setFromVector3(camera.position.clone().sub(target));
-      const ease = 1 - Math.exp(-dt * 4.2);
-      now.radius += (this.pose.radius - now.radius) * ease;
-      now.phi += (this.pose.phi - now.phi) * ease;
-      now.theta += (this.pose.theta - now.theta) * ease;
-      camera.position.setFromSpherical(now).add(target);
-      const left = Math.abs(this.pose.theta - now.theta) + Math.abs(this.pose.phi - now.phi) + Math.abs(this.pose.radius - now.radius);
-      if (left < 0.002 && !this.playing && this.focus === null) this.pose = null;
-    }
-    controls?.update();
-    this.theta = Math.atan2(camera.position.x, camera.position.z);
-    camera.lookAt(target);
-    const distance = camera.position.distanceTo(target);
-    // 거리만 바꾸면 먼 풍등이 거의 커지지 않아서 화각도 함께 조절합니다.
-    const fov = distance < view.distance
-      ? MathUtils.mapLinear(distance, view.minDistance, view.distance, 30, view.fov)
-      : MathUtils.mapLinear(distance, view.distance, view.maxDistance, view.fov, 68);
-    if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-    }
-  }
+/** from에서 to로 가는 가장 짧은 각도 차이입니다. */
+function shortWay(from: number, to: number) {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }

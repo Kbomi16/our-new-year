@@ -1,23 +1,18 @@
-import { colors, type Lantern } from "../lib/lanterns";
-import { formatDate } from "../lib/format";
-import LanternIcon from "./LanternIcon";
+import { formatDay } from "../lib/format";
+import type { Wish } from "../lib/wishes";
 import Sheet from "./Sheet";
 
 export default function WishSheet({ item, action, close }: {
-  item: Lantern; action: { label: string; run: () => void }; close: () => void;
+  item: Wish; action: { label: string; run: () => void }; close: () => void;
 }) {
   return (
-    <Sheet label={`${item.nickname}님의 소원`} close={close}>
+    <Sheet label={`${item.nickname} 님의 소원`} back close={close}>
       <div className="wish-head">
-        <span className="wish-icon"><LanternIcon color={item.color} /></span>
-        <div>
-          <p>{colors[item.color].name} 풍등을 띄운 사람</p>
-          <h2>{item.nickname}</h2>
-        </div>
+        <span className="avatar" aria-hidden="true">{[...item.nickname][0]}</span>
+        <p><strong>{item.nickname} 님</strong><time dateTime={new Date(item.createdAt).toISOString()}>{formatDay(item.createdAt)}</time></p>
       </div>
       <p className="wish-memo">{item.memo}</p>
-      <time dateTime={new Date(item.createdAt).toISOString()}>{formatDate(item.createdAt)}</time>
-      <button className="primary" type="button" onClick={action.run}>{action.label}</button>
+      <button className={action.label === "닫기" ? "secondary wide" : "primary"} type="button" onClick={action.run}>{action.label}</button>
     </Sheet>
   );
 }

@@ -7,17 +7,17 @@ import { readLocal, writeLocal } from "../lib/visitor";
 
 export type Phase = "wait" | "before" | "show" | "after";
 
-const seenKey = "haedoji-wish:newyear-2027:seen";
+const seenKey = "wish-sky:newyear-2027:seen";
 const syncLimit = 1500;
 
-type View = { phase: Phase; seconds: number; count: number | null; kind: ShowKind | null; testing: boolean };
+type View = { phase: Phase; seconds: number; count: number | null; showAt: number | null; testing: boolean };
 
 /**
  * 해돋이는 오직 시각으로 정합니다. 화면에 보이는 값은 200ms마다 현재 시각에서 다시 계산하고,
  * 3D 장면은 매 프레임 at()으로 같은 시각을 읽습니다.
  */
 export function useShow(allowTest: boolean, sceneReady: boolean) {
-  const [view, setView] = useState<View>({ phase: "wait", seconds: 0, count: null, kind: null, testing: false });
+  const [view, setView] = useState<View>({ phase: "wait", seconds: 0, count: null, showAt: null, testing: false });
   const phase = useRef<Phase>("wait");
   const show = useRef<Show | null>(null);
   const clock = useRef<Clock | null>(null);
@@ -77,11 +77,11 @@ export function useShow(allowTest: boolean, sceneReady: boolean) {
         phase: phase.current,
         seconds: Math.ceil(-late / 1000),
         count: phase.current === "before" ? finalCount(now) : null,
-        kind: show.current?.kind ?? null,
+        showAt: show.current ? timelineTime(show.current.kind, (now - show.current.startedAt) / 1000) : null,
         testing: testTime !== null,
       };
       setView(prev => prev.phase === next.phase && prev.seconds === next.seconds && prev.count === next.count
-        && prev.testing === next.testing ? prev : next);
+        && prev.showAt === next.showAt && prev.testing === next.testing ? prev : next);
     }
     wake.current = tick;
 
@@ -107,14 +107,12 @@ export function useShow(allowTest: boolean, sceneReady: boolean) {
   const at = useCallback(() => {
     const now = clock.current?.now() ?? 0;
     const playing = show.current;
-    const count = phase.current === "before" ? finalCount(now) : null;
     return {
       show: playing ? timelineTime(playing.kind, (now - playing.startedAt) / 1000) : null,
       dawn: phase.current === "after" ? 1 : 0,
-      bright: count === null ? 0 : (11 - count) / 10,
     };
   }, []);
 
   const left = view.phase === "before" ? remaining(newYear - view.seconds * 1000) : null;
-  return { phase: view.phase, kind: view.kind, count: view.count, testing: view.testing, left, at, skip: finish };
+  return { phase: view.phase, showAt: view.showAt, count: view.count, testing: view.testing, left, at, skip: finish };
 }
