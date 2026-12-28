@@ -12,6 +12,7 @@ export function fakeWishes(count: number): Wish[] {
       nickname: `가상 ${id}`,
       memo: "성능 확인용 가상 소원이에요. 저장되지 않아요.",
       createdAt: Date.parse("2026-12-28T00:00:00+09:00") + id * 1000,
+      sparkleCount: 0,
       ...chooseStar(`fake-${id}`, id - 1, recent),
     });
   }

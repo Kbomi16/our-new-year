@@ -33,6 +33,7 @@ export class SkyScene {
   private started = false;
   private playing = false;
   private focus: number | null = null;
+  private facing: number | null = null;
   /** 바라보는 방향입니다. yaw는 방위각, pitch는 올려다보는 각도입니다. */
   yaw = 0;
   tilt = pitch.start;
@@ -57,6 +58,26 @@ export class SkyScene {
 
   sync(items: Wish[], animate: boolean) {
     this.field.sync(items, animate);
+    this.look();
+  }
+
+  rise(id: number) {
+    this.field.rise(id);
+  }
+
+  /** 떠오르는 별의 방위각 쪽을 기본 시야각으로 바라봅니다. 별이 아직 없으면 다음 sync에서 맞춥니다. */
+  face(id: number) {
+    this.facing = id;
+    this.look();
+  }
+
+  private look() {
+    if (this.facing === null) return;
+    const at = this.field.position(this.facing, new Vector3(), false);
+    if (!at) return;
+    const yaw = Math.atan2(at.x, -at.z);
+    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: pitch.start, fov: 62 };
+    this.facing = null;
   }
 
   get count() {
@@ -86,7 +107,7 @@ export class SkyScene {
       this.goal = null;
       return;
     }
-    const at = this.field.position(id);
+    const at = this.field.position(id, new Vector3(), false);
     if (!at) return;
     const yaw = Math.atan2(at.x, -at.z);
     const tilt = Math.asin(MathUtils.clamp(at.y / at.length(), -1, 1));

@@ -11,6 +11,7 @@ import { isInAppBrowser, shareText, shareUrl } from "../lib/share";
 import { showStep } from "../lib/show";
 import { site } from "../lib/site";
 import { addWish, loadMine, SkyError, source, updateWish, watchSky } from "../lib/sky";
+import { usePresence } from "./usePresence";
 import { emptySky, SkyStore } from "../lib/store";
 import { visitorId } from "../lib/visitor";
 import Countdown from "./Countdown";
@@ -54,12 +55,15 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const [quality, setQuality] = useState<number>();
   const view = useRef<SkyHandle>(null);
   const bubble = useRef<HTMLDivElement>(null);
+  const riseTimer = useRef(0);
+  const riseGate = useRef({ panel: null as Panel, step: "home" as Step, showing: false });
 
   const { phase, count, showAt, testing, left, at, skip } = useShow(allowTest, sceneReady || flat);
   const showing = phase === "show";
   const dawn = phase === "after";
   const mineId = mine.wish?.id;
   const { items, total, ready } = sky;
+  const watchers = usePresence(configured && !fakeStore);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -112,6 +116,21 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     const timer = setTimeout(() => setNotice(""), 3200);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    riseGate.current = { panel, step, showing };
+  }, [panel, step, showing]);
+
+  useEffect(() => () => { window.clearTimeout(riseTimer.current); }, []);
+
+  // 상세 시트가 열려 있는 동안 그 별의 반짝 개수를 다시 맞춥니다.
+  useEffect(() => {
+    if (opened === null || fakeStore || !configured) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void current.refresh([opened]);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [opened, fakeStore, configured, current]);
 
   const wish = opened === null ? undefined : items.find(item => item.id === opened)
     ?? (mine.wish?.id === opened ? mine.wish : undefined);
@@ -167,14 +186,26 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     try {
       if (fakeStore) throw new SkyError("가상 별을 보는 중에는 저장하지 않아요.", 0);
       if (!configured) throw new SkyError("아직 하늘을 준비하지 못했어요. 잠시 후 다시 시도해 주세요.", 0);
-      const saved = editing ? await updateWish(data) : await addWish(data, visitorId());
+      const revising = editing;
+      const saved = revising ? await updateWish(data) : await addWish(data, visitorId());
       store.put(saved);
       setMine({ hung: true, deleted: false, editable: true, wish: saved });
       setDraft(emptyDraft);
       setEditing(false);
-      setNotice(editing ? "소원을 수정했어요." : "내 별이 하늘에 떴어요.");
+      setNotice(revising ? "소원을 수정했어요." : "내 별이 하늘에 떴어요.");
       setStep("home");
-      setOpened(saved.id);
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (revising || flat || calm || !view.current) {
+        setOpened(saved.id);
+      } else {
+        view.current.rise(saved.id);
+        view.current.face(saved.id);
+        window.clearTimeout(riseTimer.current);
+        riseTimer.current = window.setTimeout(() => {
+          const gate = riseGate.current;
+          if (gate.panel === null && gate.step === "home" && !gate.showing) setOpened(saved.id);
+        }, 1800);
+      }
     } catch (reason) {
       setError(reason instanceof SkyError ? reason.message : "저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
       if (reason instanceof SkyError && (reason.status === 409 || reason.status === 403)) {
@@ -266,6 +297,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
               <p>2027년 새해</p>
               <h1>새해 복 많이 받으세요</h1>
               <p className="sub">{total ? <>함께 띄운 별 <b>{number(total)}</b>개</> : "해돋이 하늘에 첫 별을 띄워 보세요"}</p>
+              {watchers !== null && <p className="watchers">{watchers > 1 ? `지금 ${number(watchers)}명이 같은 하늘을 보고 있어요` : "지금은 혼자 하늘을 보고 있어요"}</p>}
             </div>
             : <div className="headline">
               <p>2027년 1월 1일 0시</p>
@@ -273,6 +305,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
               <Countdown left={left} />
               <p className="sub">{ready && !total ? "첫 번째 별을 띄워 보세요"
                 : <>지금까지 별 <b>{total || ready ? number(total) : "…"}</b>개가 떴어요</>}</p>
+              {watchers !== null && <p className="watchers">{watchers > 1 ? `지금 ${number(watchers)}명이 같은 하늘을 보고 있어요` : "지금은 혼자 하늘을 보고 있어요"}</p>}
             </div>}
           {!configured && !fakeStore && <p className="setup" role="status">하늘 연결 설정이 필요해요. 환경 변수를 채우면 별을 남길 수 있어요.</p>}
           {mine.deleted
@@ -307,7 +340,9 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
       </>}
 
       {visible && wish && wishAction &&
-        <WishSheet key={wish.id} item={wish} action={wishAction} close={() => setOpened(null)} />}
+        <WishSheet key={wish.id} item={wish} action={wishAction} close={() => setOpened(null)}
+          mine={wish.id === mineId} dawn={dawn} sparkle={configured && !fakeStore}
+          onCount={count => current.setSparkles(wish.id, count)} notify={setNotice} save={save} />}
       {visible && panel === "people" &&
         <Sheet label="남긴 사람들" tall close={() => setPanel(null)}>
           <h2 className="sheet-title">남긴 사람들 <small>{number(total)}명</small></h2>

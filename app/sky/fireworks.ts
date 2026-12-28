@@ -3,7 +3,7 @@ import { seeded } from "../../lib/random";
 import type { Shared } from "./backdrop";
 
 const palette = [
-  [1, 0.84, 0.5], [1, 0.84, 0.5], [1, 1, 0.96], [1, 1, 0.96], [0.55, 0.72, 1], [0.78, 0.6, 1],
+  [1, 0.84, 0.5], [1, 0.84, 0.5], [1, 1, 0.96], [1, 1, 0.96], [0.62, 0.48, 1], [0.78, 0.6, 1],
 ];
 
 type Burst = { at: number; azimuth: number; altitude: number; color: number[]; count: number; seed: number };

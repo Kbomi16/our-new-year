@@ -10,6 +10,8 @@ export type SkyHandle = {
   capture: (width: number, height: number) => HTMLCanvasElement | null;
   /** 내 별 말풍선 위치. 매 프레임 DOM에 직접 씁니다. */
   project: (id: number) => { x: number; y: number } | null;
+  rise: (id: number) => void;
+  face: (id: number) => void;
 };
 
 export type SkyProps = {
@@ -52,6 +54,8 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
   useImperativeHandle(handle, () => ({
     capture: (width, height) => world.capture(gl, scene, camera, width, height),
     project: id => world.project(id, camera, size.width, size.height),
+    rise: id => world.rise(id),
+    face: id => world.face(id),
   }), [world, gl, scene, camera, size]);
 
   useEffect(() => {
