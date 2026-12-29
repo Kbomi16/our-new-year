@@ -54,10 +54,10 @@ test("짧은 버전도 같은 연출을 처음부터 끝까지 순서대로 지�
 });
 
 test("공유 문구와 Threads 주소를 시각과 참여 여부에 맞춘다", () => {
-  assert.equal(shareText({ dawn: false, hung: true, total: 7 }), "2027년 소원을 밤하늘에 별로 남겼어요. 함께 소원을 남겨 보세요.");
-  assert.equal(shareText({ dawn: true, hung: false, total: 1234 }), "새해 복 많이 받으세요. 우리 함께 별 1,234개를 띄웠어요.");
-  assert.doesNotMatch(shareText({ dawn: false, hung: false, total: 0 }), /남겼어요/);
-  assert.match(shareText({ dawn: true, hung: false, total: 0 }), /첫 소원/);
+  assert.equal(shareText({ dawn: false, hung: true, total: 7 }), "우리 하늘에 별 7개가 떴어. 너도 하나 남겨 줘. 0시에 같이 보자.");
+  assert.equal(shareText({ dawn: true, hung: false, total: 1234 }), "새해 첫 해가 떴어. 우리 하늘에 별 1,234개가 떴어. 너도 하나 남겨 줘.");
+  assert.match(shareText({ dawn: false, hung: false, total: 0 }), /0시에 같이 하늘 보자/);
+  assert.match(shareText({ dawn: true, hung: false, total: 0 }), /키워드를 확인해 봐/);
   const url = new URL(threadsUrl("소원 & 덕담", "https://example.com"));
   assert.equal(url.origin + url.pathname, "https://www.threads.com/intent/post");
   assert.equal(url.searchParams.get("text"), "소원 & 덕담");

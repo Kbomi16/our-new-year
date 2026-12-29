@@ -76,8 +76,9 @@ export default function WriteForm({ draft, editing, saving, error, change, submi
       {field("memo", "소원", "새해에는 어떤 일이 있으면 좋을까요?")}
       <p className="write-note">다른 사람이 내 별을 누르면 닉네임과 소원이 보여요</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="primary" disabled={!valid || saving}>
-        {saving ? (editing ? "고치고 있어요" : "남기고 있어요") : editing ? "수정하기" : "남기기"}
+      <button className={`primary${saving ? " pending" : ""}`} disabled={!valid || saving}>
+        {saving && <i className="spinner" aria-hidden="true" />}
+        {saving ? (editing ? "수정 중..." : "남기는 중...") : editing ? "수정하기" : "남기기"}
       </button>
     </form>
   );

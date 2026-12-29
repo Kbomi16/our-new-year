@@ -91,6 +91,69 @@ export async function makeKeywordPoster(keyword: string, line: string, host: str
   return new File([blob], "wish-sky-2027-keyword.png", { type: "image/png" });
 }
 
+function wrapText(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  const lines: string[] = [];
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    for (const char of paragraph) {
+      const next = line + char;
+      if (line && context.measureText(next).width > maxWidth) {
+        lines.push(line);
+        line = char;
+      } else {
+        line = next;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/** 내 소원만 넣습니다. 다른 사람의 닉네임과 소원은 넣지 않습니다. */
+export async function makeMyWishPoster({ memo, dawn, keyword, host }: {
+  memo: string; dawn: boolean; keyword?: string; host: string;
+}) {
+  const canvas = plainSky(dawn);
+  const context = canvas.getContext("2d")!;
+  const { width, height } = posterSize;
+  const title = dawn ? "2027년에 띄운 내 소원" : "2027년, 나의 소원";
+  await Promise.all(["700 72px", "600 40px", "500 36px"].map(font =>
+    document.fonts.load(`${font} 'Pretendard Variable'`, `${site.name}${title}${memo}${keyword ?? ""}${host}`))).catch(() => {});
+
+  context.fillStyle = "#fff";
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.font = `600 40px ${family}`;
+  context.fillText(site.name, 80, 170);
+  context.font = `700 64px ${family}`;
+  context.fillText(title, 80, 280, width - 160);
+
+  let size = 56;
+  let lines: string[] = [];
+  for (; size >= 32; size -= 4) {
+    context.font = `600 ${size}px ${family}`;
+    lines = wrapText(context, memo, width - 160);
+    if (lines.length * (size + 16) <= 720) break;
+  }
+  context.font = `600 ${size}px ${family}`;
+  lines.forEach((line, index) => context.fillText(line, 80, 420 + index * (size + 16), width - 160));
+
+  if (dawn && keyword) {
+    context.font = `600 36px ${family}`;
+    context.globalAlpha = 0.86;
+    context.fillText(`2027년 키워드  ${keyword}`, 80, height - 280, width - 160);
+    context.globalAlpha = 1;
+  }
+  context.font = `500 34px ${family}`;
+  context.globalAlpha = 0.75;
+  context.fillText(host, 80, height - 170, width - 160);
+  context.globalAlpha = 1;
+
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("poster");
+  return new File([blob], dawn ? "wish-sky-2027-my-wish.png" : "wish-sky-my-wish.png", { type: "image/png" });
+}
+
 export function download(file: File) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");

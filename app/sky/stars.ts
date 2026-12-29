@@ -2,6 +2,7 @@ import {
   BufferAttribute, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4,
   AdditiveBlending, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, Vector3, type Camera, type PerspectiveCamera,
 } from "three";
+import { sparkleLevel, sparkleScale } from "../../lib/engage";
 import { skyPoint, type Tint, type Wish } from "../../lib/wishes";
 import type { Shared } from "./backdrop";
 
@@ -21,15 +22,15 @@ function easeInOutCubic(t: number) {
 
 function material(shared: Shared, mirror: boolean) {
   return new ShaderMaterial({
-    uniforms: { ...shared },
+    uniforms: { ...shared, uSpot: { value: -1 }, uFlash: { value: -1 }, uFlashStart: { value: -1 } },
     transparent: true,
     depthWrite: false,
     depthTest: false,
     vertexShader: `
-      attribute float aSize, aBright, aSeed, aBorn, aGlow, aRiseStart, aRiseDuration;
-      uniform float uTime, uPixel;
+      attribute float aSize, aBright, aSeed, aBorn, aGlow, aRiseStart, aRiseDuration, aSparkle;
+      uniform float uTime, uPixel, uSpot, uFlash, uFlashStart, uCalm;
       varying vec3 vTint;
-      varying float vBright, vSeed, vGlow, vFade;
+      varying float vBright, vSeed, vGlow, vFade, vSparkle;
       varying vec2 vUv;
       float easeInOutCubic(float t) {
         return t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0;
@@ -60,32 +61,44 @@ function material(shared: Shared, mirror: boolean) {
         }
         vec4 view = viewMatrix * vec4(center, 1.0);
         // 새로 뜬 별은 작게 시작해 은은하게 밝아집니다.
-        float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55);
+        float flash = 0.0;
+        if (uCalm < 0.5 && uFlash >= 0.0 && abs(float(gl_InstanceID) - uFlash) < 0.1) {
+          float lived = uTime - uFlashStart;
+          if (lived >= 0.0 && lived < 1.2) {
+            float beat = sin(lived / 1.2 * 3.14159265);
+            float again = lived > 0.38 ? sin((lived - 0.38) / 0.82 * 3.14159265) : 0.0;
+            flash = max(beat, again * 0.8);
+          }
+        }
+        float spot = (uSpot >= 0.0 && abs(float(gl_InstanceID) - uSpot) < 0.1) ? 1.0 : 0.0;
+        float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55) * (1.0 + flash * 1.45) * (1.0 + spot * 0.35);
+        size = min(size, flash > 0.0 ? 6.8 : 4.2);
         ${mirror ? "// 호수에 비친 별은 수면 아래로 뒤집어 그립니다.\n        center.y = -center.y;\n        view = viewMatrix * vec4(center, 1.0);" : ""}
         view.xy += position.xy * size * ${mirror ? "vec2(7.0, 16.0)" : "9.0"};
         gl_Position = projectionMatrix * view;
         vTint = mix(instanceColor, vec3(${glowTint.join(", ")}), aGlow);
-        vBright = min(1.0, aBright * born * (1.0 + pulse * 0.45));
+        vBright = min(1.0, aBright * born * (1.0 + pulse * 0.45) * (1.0 + flash * 0.85) * (1.0 + spot * 0.4));
         vSeed = aSeed;
-        vGlow = aGlow;
+        vGlow = max(aGlow, max(flash, spot));
+        vSparkle = max(aSparkle, flash);
         vFade = ${mirror ? "0.85" : "1.0"};
       }`,
     fragmentShader: `
       uniform float uTime, uDawn, uDim, uCalm;
       varying vec3 vTint;
-      varying float vBright, vSeed, vGlow, vFade;
+      varying float vBright, vSeed, vGlow, vFade, vSparkle;
       varying vec2 vUv;
       void main() {
         float r = length(vUv * 2.0 - 1.0);
         float twinkle = 1.0 - (0.28 - uCalm * 0.18) * (0.5 + 0.5 * sin(uTime * (1.2 + fract(vSeed) * 2.4) + vSeed * 50.0));
         float core = smoothstep(0.42, 0.0, r);
-        float halo = pow(max(1.0 - r, 0.0), 2.2) * 0.55;
+        float halo = pow(max(1.0 - r, 0.0), 2.2) * (0.55 + vSparkle * 0.7);
         // 밝은 별에는 짧은 빛살을 더합니다.
         float spike = (pow(max(1.0 - abs(vUv.x * 2.0 - 1.0) * 9.0, 0.0), 2.0) + pow(max(1.0 - abs(vUv.y * 2.0 - 1.0) * 9.0, 0.0), 2.0))
-          * max(1.0 - r, 0.0) * 0.35;
+          * max(1.0 - r, 0.0) * (0.35 + vSparkle * 0.55);
         float light = min(1.0, core + halo + spike) * (0.35 + 0.65 * vBright) * twinkle * (1.0 + vGlow * 0.6);
-        // 해돋이 하늘에서는 은은하게 남습니다.
-        light *= mix(1.0, 0.55, uDawn);
+        // 해돋이 하늘에서도 반짝이 많은 별은 덜 흐려집니다.
+        light *= mix(1.0, 0.55 + vSparkle * 0.28, uDawn);
         gl_FragColor = vec4(vTint * light * vFade * uDim, 1.0);
       }`,
     blending: AdditiveBlending,
@@ -95,6 +108,7 @@ function material(shared: Shared, mirror: boolean) {
 type Item = {
   wish: Wish; born: number; glow: number; index: number;
   riseStart: number; riseDuration: number; risen: boolean;
+  sparkleSeen: number;
 };
 
 export class StarField {
@@ -108,6 +122,11 @@ export class StarField {
   private focus: number | null = null;
   private shared: Shared;
   private pending = new Map<number, number>();
+  private spot = -1;
+  private spotId: number | null = null;
+  private flashIndex = -1;
+  private flashStart = -1;
+  private primed = false;
 
   constructor(shared: Shared) {
     this.shared = shared;
@@ -121,7 +140,7 @@ export class StarField {
 
   private make(mat: ShaderMaterial) {
     const geometry = new PlaneGeometry(1, 1);
-    for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow", "aRiseStart", "aRiseDuration"]) {
+    for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow", "aRiseStart", "aRiseDuration", "aSparkle"]) {
       geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(this.capacity), 1).setUsage(DynamicDrawUsage));
     }
     const mesh = new InstancedMesh(geometry, mat, this.capacity);
@@ -158,6 +177,34 @@ export class StarField {
     this.focus = id;
   }
 
+  spotlight(id: number | null) {
+    this.spotId = id;
+    const item = id === null ? undefined : this.byId.get(id);
+    this.spot = item ? item.index : -1;
+    this.syncUniforms();
+  }
+
+  flash(id: number) {
+    const item = this.byId.get(id);
+    if (!item) return;
+    this.flashIndex = item.index;
+    this.flashStart = this.shared.uTime.value;
+    this.syncUniforms();
+  }
+
+  indexOf(id: number) {
+    return this.byId.get(id)?.index ?? -1;
+  }
+
+  private syncUniforms() {
+    for (const mesh of [this.mesh, this.mirror]) {
+      const uniforms = (mesh.material as ShaderMaterial).uniforms;
+      uniforms.uSpot.value = this.spot;
+      uniforms.uFlash.value = this.flashIndex;
+      uniforms.uFlashStart.value = this.flashStart;
+    }
+  }
+
   /** 같은 별은 한 번만 떠오릅니다. 아직 없으면 다음 sync에서 시작합니다. */
   rise(id: number, duration = 1.8) {
     const item = this.byId.get(id);
@@ -183,15 +230,22 @@ export class StarField {
     for (const wish of fresh) {
       this.byId.set(wish.id, {
         wish, born: appear ? this.shared.uTime.value : -1, glow: 0, index: 0,
-        riseStart: -1, riseDuration: 0, risen: false,
+        riseStart: -1, riseDuration: 0, risen: false, sparkleSeen: wish.sparkleCount ?? 0,
       });
     }
     this.items = wishes.map((wish, index) => {
       const item = this.byId.get(wish.id)!;
+      const before = item.sparkleSeen;
       item.wish = wish;
       item.index = index;
+      if (this.primed && (wish.sparkleCount ?? 0) > before) this.flash(wish.id);
+      item.sparkleSeen = wish.sparkleCount ?? 0;
       return item;
     });
+    this.primed = true;
+    if (this.spotId !== null) this.spotlight(this.spotId);
+    if (this.spot >= this.items.length) this.spot = -1;
+    if (this.flashIndex >= this.items.length) this.flashIndex = -1;
     if (this.items.length > this.capacity) this.grow(Math.ceil(this.items.length * 1.5));
     if (riseOthers && appear) {
       for (const wish of fresh) this.rise(wish.id, 0.8);
@@ -225,8 +279,9 @@ export class StarField {
       const p = skyPoint(item.wish, dome);
       matrix.makeTranslation(p.x, p.y, p.z);
       const tint = tints[item.wish.tint] ?? tints.white;
-      const level = Math.min(item.wish.sparkleCount ?? 0, 20) / 20;
-      const size = item.wish.size * (1 + 0.35 * level);
+      const count = item.wish.sparkleCount ?? 0;
+      const level = sparkleLevel(count);
+      const size = item.wish.size * sparkleScale(count);
       const bright = Math.min(1, item.wish.brightness + (1 - item.wish.brightness) * level);
       for (const mesh of [this.mesh, this.mirror]) {
         mesh.setMatrixAt(i, matrix);
@@ -239,12 +294,13 @@ export class StarField {
         g.aGlow.setX(i, item.glow);
         g.aRiseStart.setX(i, item.riseStart);
         g.aRiseDuration.setX(i, item.riseDuration);
+        g.aSparkle.setX(i, level);
       }
     });
     for (const mesh of [this.mesh, this.mirror]) {
       mesh.count = this.items.length;
       mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
-      for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow", "aRiseStart", "aRiseDuration"]) {
+      for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow", "aRiseStart", "aRiseDuration", "aSparkle"]) {
         mesh.geometry.attributes[name].needsUpdate = true;
       }
     }
@@ -276,6 +332,10 @@ export class StarField {
       this.mirror.setMatrixAt(i, matrix);
     });
     this.mesh.instanceMatrix.needsUpdate = this.mirror.instanceMatrix.needsUpdate = true;
+    if (this.flashIndex >= 0 && this.shared.uTime.value - this.flashStart >= 1.2) {
+      this.flashIndex = -1;
+      this.syncUniforms();
+    }
     if (changed) this.write();
   }
 

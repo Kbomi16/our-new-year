@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { loadSparkleStatus, sendSparkle, SkyError } from "../lib/sky";
 import { visitorId } from "../lib/visitor";
 
-export default function SparkleButton({ wishId, count, mine, enabled, onCount, notify }: {
+export default function SparkleButton({ wishId, count, mine, enabled, onCount, onSent, notify }: {
   wishId: number; count: number; mine: boolean; enabled: boolean;
-  onCount: (count: number) => void; notify: (message: string) => void;
+  onCount: (count: number) => void; onSent: (id: number) => void; notify: (message: string) => void;
 }) {
   const [sent, setSent] = useState(false);
   const [checking, setChecking] = useState(!mine && enabled);
   const [sending, setSending] = useState(false);
+  const [burst, setBurst] = useState(false);
 
   useEffect(() => {
     if (mine || !enabled) return;
@@ -26,6 +27,9 @@ export default function SparkleButton({ wishId, count, mine, enabled, onCount, n
   async function send() {
     if (!enabled || sent || sending || checking) return;
     setSending(true);
+    setBurst(true);
+    onSent(wishId);
+    window.setTimeout(() => setBurst(false), 1200);
     try {
       const result = await sendSparkle(wishId, visitorId());
       onCount(result.sparkleCount);
@@ -38,11 +42,13 @@ export default function SparkleButton({ wishId, count, mine, enabled, onCount, n
   }
 
   return (
-    <div className="sparkle">
+    <div className={`sparkle ${burst ? "burst" : ""}`}>
       <p>{mine ? `반짝 ${count.toLocaleString("ko-KR")}개를 받았어요` : `받은 반짝 ${count.toLocaleString("ko-KR")}개`}</p>
       {!mine &&
-        <button className={sent ? "secondary" : "primary"} type="button" disabled={!enabled || sent || sending || checking} onClick={() => { void send(); }}>
-          {sent ? "반짝을 보냈어요" : sending ? "보내고 있어요" : "반짝 보내기"}
+        <button className={`${sent ? "secondary" : "primary"}${sending || checking ? " pending" : ""}`} type="button"
+          disabled={!enabled || sent || sending || checking} onClick={() => { void send(); }}>
+          {(sending || checking) && <i className="spinner" aria-hidden="true" />}
+          {sent ? "반짝을 보냈어요" : sending ? "보내는 중..." : checking ? "확인 중..." : "반짝 보내기"}
         </button>}
     </div>
   );
