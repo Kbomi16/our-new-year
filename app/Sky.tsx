@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import dynamic from "next/dynamic";
 import { Share2, Users } from "lucide-react";
 import { untilText } from "../lib/format";
-import { emptyDraft, type Draft, type Wish } from "../lib/wishes";
+import { emptyDraft, parseDraft, type Draft, type Wish } from "../lib/wishes";
 import type { MineState } from "../lib/mine";
 import { keywordFor } from "../lib/keywords";
 import { download, makeMyWishPoster, makePoster, posterSize } from "../lib/poster";
@@ -16,12 +16,14 @@ import { addWish, loadMine, SkyError, source, updateWish, watchSky } from "../li
 import { usePresence } from "./usePresence";
 import { emptySky, SkyStore } from "../lib/store";
 import { visitorId } from "../lib/visitor";
+import Button from "./Button";
 import Countdown from "./Countdown";
 import PeopleList from "./PeopleList";
 import RecentStar from "./RecentStar";
 import SuccessSheet from "./SuccessSheet";
 import ShareSheet from "./ShareSheet";
 import Sheet from "./Sheet";
+import Toast from "./Toast";
 import type { SkyHandle } from "./sky/SkyCanvas";
 import { useShow } from "./useShow";
 import WishSheet from "./WishSheet";
@@ -29,8 +31,13 @@ import WriteForm from "./WriteForm";
 
 const SkyView = dynamic(() => import("./sky/SkyView"), { ssr: false });
 
-type Step = "home" | "write";
-type Panel = "people" | "share" | "success" | null;
+type Layer =
+  | { kind: "people" }
+  | { kind: "wish"; id: number }
+  | { kind: "write" }
+  | { kind: "share" }
+  | { kind: "success" }
+  | { kind: "preview"; src: string };
 
 const nobody: MineState = { hung: false, deleted: false, editable: false, wish: null };
 
@@ -44,9 +51,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const current = fakeStore ?? store;
   const sky = useSyncExternalStore(current.subscribe, current.get, () => emptySky);
 
-  const [step, setStep] = useState<Step>("home");
-  const [panel, setPanel] = useState<Panel>(null);
-  const [opened, setOpened] = useState<number | null>(null);
+  const [stack, setStack] = useState<Layer[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -55,19 +60,21 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const [mineReady, setMineReady] = useState(!configured);
   const [focusKeyword, setFocusKeyword] = useState(false);
   const [notice, setNotice] = useState("");
-  const [preview, setPreview] = useState("");
+  const [noticeKey, setNoticeKey] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
   const [flat, setFlat] = useState(false);
   const [quality, setQuality] = useState<number>();
   const view = useRef<SkyHandle>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const riseTimer = useRef(0);
-  const riseGate = useRef({ panel: null as Panel, step: "home" as Step, showing: false });
+  const riseGate = useRef({ open: false, showing: false });
   const lastOpened = useRef<number | null>(null);
   const pendingKeyword = useRef(false);
   const spotTimer = useRef(0);
   const lastSpot = useRef(0);
   const knownIds = useRef<Set<number> | null>(null);
+  const [peopleScroll, setPeopleScroll] = useState(0);
+  const homeFocus = useRef<HTMLElement | null>(null);
   const [wishPoster, setWishPoster] = useState<Promise<File> | null>(null);
 
   const { phase, count, showAt, testing, left, at, skip } = useShow(allowTest, sceneReady || flat);
@@ -77,6 +84,39 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const mineId = mine.wish?.id;
   const { items, total, ready } = sky;
   const watchers = usePresence(configured && !fakeStore);
+  const top = stack.at(-1);
+  const opened = top?.kind === "wish" ? top.id : null;
+  const writing = top?.kind === "write" && !showing;
+  const step = writing ? "write" : "home";
+  const preview = top?.kind === "preview" ? top.src : "";
+
+  function tell(message: string) {
+    setNotice(message);
+    setNoticeKey(value => value + 1);
+  }
+
+  function rememberFocus() {
+    if (!stack.length && document.activeElement instanceof HTMLElement) homeFocus.current = document.activeElement;
+  }
+
+  function closeAll() {
+    setError("");
+    if (editing) {
+      setEditing(false);
+      setDraft(emptyDraft);
+    }
+    setFocusKeyword(false);
+    setStack([]);
+  }
+
+  function back() {
+    setError("");
+    if (top?.kind === "write" && editing) {
+      setEditing(false);
+      setDraft(emptyDraft);
+    }
+    setStack(current => current.slice(0, -1));
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -106,22 +146,20 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   }, [store, allowFake, configured]);
 
   const sceneLoaded = useCallback(() => {
-    // 자동화 테스트에서 느린 렌더러로도 원래 품질을 확인할 때 씁니다.
     const wanted = allowTest ? new URLSearchParams(location.search).get("quality") : null;
     if (wanted && /^[012]$/.test(wanted)) setQuality(Number(wanted));
     setSceneReady(true);
   }, [allowTest]);
   const sceneFailed = useCallback(() => setFlat(true), []);
 
-  // 내 별 말풍선은 매 프레임 위치만 옮기고 React 상태는 바꾸지 않습니다.
   useEffect(() => {
     let frame = 0;
     const place = () => {
       const element = bubble.current;
       if (element) {
-        const at = mineId !== undefined && !showing ? view.current?.project(mineId) : null;
-        element.style.visibility = at ? "visible" : "hidden";
-        if (at) element.style.transform = `translate(${at.x}px, ${at.y}px)`;
+        const point = mineId !== undefined && !showing ? view.current?.project(mineId) : null;
+        element.style.visibility = point ? "visible" : "hidden";
+        if (point) element.style.transform = `translate(${point.x}px, ${point.y}px)`;
       }
       frame = requestAnimationFrame(place);
     };
@@ -133,15 +171,19 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3200);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, noticeKey]);
 
   useEffect(() => {
-    riseGate.current = { panel, step, showing };
-  }, [panel, step, showing]);
+    riseGate.current = { open: stack.length > 0, showing };
+  }, [stack.length, showing]);
 
   useEffect(() => () => { window.clearTimeout(riseTimer.current); }, []);
 
-  // 상세 시트가 열려 있는 동안 그 별의 반짝 개수를 다시 맞춥니다.
+  useEffect(() => {
+    if (stack.length) return;
+    homeFocus.current?.focus();
+  }, [stack.length]);
+
   useEffect(() => {
     if (opened === null || fakeStore || !configured) return;
     const timer = window.setInterval(() => {
@@ -152,51 +194,35 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
 
   const wish = opened === null ? undefined : items.find(item => item.id === opened)
     ?? (mine.wish?.id === opened ? mine.wish : undefined);
-  // 보고 있던 소원이 숨겨지면 시트도 닫습니다.
-  if (opened !== null && ready && !items.some(item => item.id === opened)) setOpened(null);
-  // 0시 연출이 시작되면 열려 있던 시트를 닫습니다. 작성 중이던 내용은 draft에 그대로 남습니다.
-  if (showing && (opened !== null || panel !== null || preview)) {
-    setOpened(null);
-    setPanel(null);
-    setPreview("");
-  }
-  // 0시 연출 동안에는 작성 화면을 숨기고, 끝나면 적어 둔 내용 그대로 다시 보여 줍니다.
-  const writing = step === "write" && !showing;
+  if (opened !== null && ready && !items.some(item => item.id === opened)) setStack([]);
+  if (showing && stack.length) setStack([]);
+  const writingNow = top?.kind === "write" && !showing;
 
-  const sheetOpen = Boolean(wish || panel || preview || writing);
+  const sheetOpen = stack.length > 0;
   const dim = showing ? 1 : sheetOpen ? 0.7 : 1;
   const frame = useCallback(() => ({ ...at(), dim }), [at, dim]);
 
   const open = useCallback((id: number) => {
     lastOpened.current = id;
     setFocusKeyword(false);
-    setPanel(null);
-    setStep("home");
-    setOpened(id);
-  }, []);
+    if (!stack.length && document.activeElement instanceof HTMLElement) homeFocus.current = document.activeElement;
+    const body = document.querySelector(".sheet.list .sheet-body");
+    if (body instanceof HTMLElement) setPeopleScroll(body.scrollTop);
+    setStack(current => current.at(-1)?.kind === "people" ? [...current, { kind: "wish", id }] : [{ kind: "wish", id }]);
+  }, [stack.length]);
 
   function begin() {
-    setOpened(null);
-    setPanel(null);
+    rememberFocus();
     setError("");
     if (editing) setDraft(emptyDraft);
     setEditing(false);
-    setStep("write");
+    setStack(current => current.at(-1)?.kind === "wish" ? [...current, { kind: "write" }] : [{ kind: "write" }]);
   }
   function edit(item: Wish) {
-    setOpened(null);
     setError("");
     setEditing(true);
     setDraft({ nickname: item.nickname, memo: item.memo });
-    setStep("write");
-  }
-  function leave() {
-    setError("");
-    if (editing) {
-      setEditing(false);
-      setDraft(emptyDraft);
-    }
-    setStep("home");
+    setStack(current => [...current, { kind: "write" }]);
   }
 
   async function submit(data: Draft) {
@@ -212,7 +238,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
       setMine({ hung: true, deleted: false, editable: true, wish: saved });
       setDraft(emptyDraft);
       setEditing(false);
-      if (revising) setNotice("소원을 수정했어요.");
+      if (revising) tell("소원을 수정했어요.");
       else {
         setWishPoster(makeMyWishPoster({
           memo: saved.memo,
@@ -221,12 +247,15 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
           host: new URL(shareUrl()).host,
         }));
       }
-      setStep("home");
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const finish = () => {
-        if (revising) setOpened(saved.id);
-        else setPanel("success");
+        if (revising) setStack(current => {
+          const withoutWrite = current.filter(layer => layer.kind !== "write");
+          return withoutWrite.some(layer => layer.kind === "wish") ? withoutWrite : [{ kind: "wish", id: saved.id }];
+        });
+        else setStack([{ kind: "success" }]);
       };
+      setStack(current => current.filter(layer => layer.kind !== "write"));
       if (revising || flat || calm || !view.current) {
         finish();
       } else {
@@ -235,7 +264,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
         window.clearTimeout(riseTimer.current);
         riseTimer.current = window.setTimeout(() => {
           const gate = riseGate.current;
-          if (gate.panel === null && gate.step === "home" && !gate.showing) finish();
+          if (!gate.open && !gate.showing) finish();
         }, 1800);
       }
     } catch (reason) {
@@ -250,7 +279,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
 
   function findMine() {
     if (mineId === undefined || !items.some(item => item.id === mineId)) {
-      setNotice(ready ? "내 별을 찾지 못했어요. 잠시 후 다시 시도해 주세요." : "하늘을 불러오고 있어요.");
+      tell(ready ? "내 별을 찾지 못했어요. 잠시 후 다시 시도해 주세요." : "하늘을 불러오고 있어요.");
       return;
     }
     open(mineId);
@@ -266,25 +295,18 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
       const file = made ?? await poster();
       if (!isInAppBrowser(navigator.userAgent)) {
         download(file);
-        setNotice("이미지를 저장했어요.");
+        tell("이미지를 저장했어요.");
         return;
       }
-      // 앱 안의 브라우저는 다운로드를 막는 일이 많아 길게 눌러 저장할 수 있게 띄웁니다.
       const reader = new FileReader();
       reader.onload = () => {
-        setPanel(null);
-        setPreview(String(reader.result));
+        setStack(current => [...current, { kind: "preview", src: String(reader.result) }]);
       };
       reader.readAsDataURL(file);
     } catch {
-      setNotice("이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
+      tell("이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
     }
   }, [poster]);
-
-  const wishAction = !wish ? null
-    : wish.id === mineId && mine.editable ? { label: "내 소원 수정하기", run: () => edit(wish) }
-      : mine.hung ? { label: "닫기", run: () => setOpened(null) }
-        : { label: "나도 남길래요", run: begin };
 
   const counting = count !== null;
   const visible = !showing && !counting;
@@ -298,6 +320,8 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     memo: mine.editable ? mine.wish?.memo : undefined,
     editable: mine.editable,
   };
+  const canBack = stack.length > 1;
+  const valid = parseDraft(draft);
 
   useEffect(() => {
     if (!ready || !sceneReady || !visible || sheetOpen || step !== "home" || !recent || flat) return;
@@ -332,9 +356,10 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     if (target === undefined) return;
     lastOpened.current = target;
     setFocusKeyword(true);
-    setPanel(null);
-    setOpened(target);
+    setStack([{ kind: "wish", id: target }]);
   }, [phase, mineReady, ready, step, mineId, items]);
+
+  const toast = notice || (sky.offline && visible && configured && !fakeStore ? "하늘에 다시 연결하고 있어요." : "");
 
   return (
     <main className={`app ${dawn ? "dawn" : ""} ${flat ? "flat" : ""}`} data-phase={phase} data-step={step}>
@@ -349,8 +374,8 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
         <header className="top">
           <p className="brand">{site.name}</p>
           <div className="top-actions">
-            <button type="button" onClick={() => setPanel("people")}><Users />남긴 사람들</button>
-            <button type="button" aria-label="공유하기" onClick={() => setPanel("share")}><Share2 /></button>
+            <Button variant="text" onClick={() => { rememberFocus(); setStack([{ kind: "people" }]); }}><Users />남긴 사람들</Button>
+            <Button variant="icon" aria-label="공유하기" onClick={() => { rememberFocus(); setStack([{ kind: "share" }]); }}><Share2 /></Button>
           </div>
         </header>}
 
@@ -380,18 +405,16 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
               <p className="sub">{mine.hung ? "내 별에 2027년 키워드가 열렸어요" : "별을 누르면 새해 키워드를 볼 수 있어요"}</p>
               <p className="count-row">
                 <span>함께 띄운 별 <b>{number(total)}</b>개</span>
-                {!mine.hung && !mine.deleted && <button className="join" type="button" onClick={begin}>나도 하나 띄우기</button>}
               </p>
               {watchers !== null && watchers > 1 && <p className="watchers">지금 <b>{number(watchers)}</b>명이 같은 하늘을 보고 있어요</p>}
             </div>
             : <div className="headline">
               <p>2027년 1월 1일 0시</p>
-              <h1>{soon ? "곧 새해예요. 여기서 같이 세어요" : "12월 31일 밤 11시 50분, 같이 세어요"}</h1>
+              <h1>{soon ? "곧 새해예요. 여기서 같이 세어요" : <>12월 31일 밤 11시 50분<br />같이 세어요</>}</h1>
               {left && <p className="sub">{untilText(left)}</p>}
               <Countdown left={left} />
               <p className="count-row">
                 <span>지금까지 별 <b>{total || ready ? number(total) : "…"}</b>개</span>
-                {!mine.hung && !mine.deleted && <button className="join" type="button" onClick={begin}>나도 하나 띄우기</button>}
               </p>
               {watchers !== null && watchers > 1 && <p className="watchers">지금 <b>{number(watchers)}</b>명이 같은 하늘을 보고 있어요</p>}
             </div>}
@@ -400,13 +423,13 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
             ? <p className="hidden-note" role="status">숨겨진 소원은 수정하거나 다시 남길 수 없어요. 하늘은 계속 둘러볼 수 있어요.</p>
             : dawn
               ? <>
-                <button className="primary" type="button" onClick={mine.hung ? () => { setFocusKeyword(true); findMine(); } : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</button>
+                <Button variant="primary" onClick={mine.hung ? () => { setFocusKeyword(true); findMine(); } : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</Button>
                 <div className="pair">
-                  <button className="secondary" type="button" onClick={() => { void save(); }}>이미지 저장</button>
-                  <button className="secondary" type="button" onClick={() => setPanel("share")}>공유하기</button>
+                  <Button variant="ghost" onClick={() => { void save(); }}>이미지 저장</Button>
+                  <Button variant="ghost" onClick={() => { rememberFocus(); setStack([{ kind: "share" }]); }}>공유하기</Button>
                 </div>
               </>
-              : <button className="primary" type="button" onClick={mine.hung ? findMine : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</button>}
+              : <Button variant="primary" onClick={mine.hung ? findMine : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</Button>}
           {!dawn && !recent && <p className="hint">하늘을 밀어서 둘러보세요</p>}
         </div>}
 
@@ -416,8 +439,16 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
           <PeopleList items={items} mine={mineId} open={open} />
         </section>}
 
-      {visible && writing &&
-        <Sheet label={editing ? "내 소원 수정" : "소원 남기기"} back close={leave}>
+      {visible && writingNow &&
+        <Sheet title={editing ? "소원을 고쳐볼까요?" : "소원을 남겨볼까요?"} close={closeAll} onBack={canBack ? back : undefined}
+          footer={
+            <div className="sheet-actions">
+              <Button variant="primary" type="submit" form="write-form" disabled={!valid || saving} aria-busy={saving}>
+                {saving && <i className="spinner" aria-hidden="true" />}
+                {saving ? (editing ? "수정 중..." : "남기는 중...") : editing ? "수정하기" : "남기기"}
+              </Button>
+            </div>
+          }>
           <WriteForm draft={draft} editing={editing} saving={saving} error={error}
             change={setDraft} submit={submit} />
         </Sheet>}
@@ -427,33 +458,34 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
         <button className="skip" type="button" onClick={skip}>건너뛰기</button>
       </>}
 
-      {visible && wish && wishAction &&
-        <WishSheet key={wish.id} item={wish} action={wishAction} close={() => { setOpened(null); setFocusKeyword(false); }}
-          mine={wish.id === mineId} dawn={dawn} waiting={phase === "before"} sparkle={configured && !fakeStore}
-          focusKeyword={focusKeyword} onCount={next => current.setSparkles(wish.id, next)}
-          onSent={id => view.current?.flash(id)} notify={setNotice} save={save}
-          shareMine={wish.id === mineId && mine.editable ? () => { setWishPoster(null); setOpened(null); setPanel("success"); } : undefined} />}
-      {visible && panel === "people" &&
-        <Sheet label="남긴 사람들" tall close={() => setPanel(null)}>
-          <h2 className="sheet-title">남긴 사람들 <small>{number(total)}명</small></h2>
-          <PeopleList items={items} mine={mineId} open={open} />
+      {visible && wish &&
+        <WishSheet key={wish.id} item={wish} close={closeAll} onBack={canBack ? back : undefined}
+          mine={wish.id === mineId} editable={mine.editable} hung={mine.hung} dawn={dawn} waiting={phase === "before"}
+          sparkle={configured && !fakeStore} focusKeyword={focusKeyword}
+          onCount={next => current.setSparkles(wish.id, next)} onFlash={id => view.current?.flash(id)}
+          notify={tell} save={save}
+          project={id => view.current?.project(id) ?? null} canvas={() => view.current?.canvas() ?? null}
+          shareMine={wish.id === mineId && mine.editable ? () => { setWishPoster(null); setStack(current => [...current, { kind: "success" }]); } : undefined}
+          edit={wish.id === mineId && mine.editable ? () => edit(wish) : undefined}
+          join={!mine.hung && !mine.deleted ? begin : undefined} />}
+      {visible && top?.kind === "people" &&
+        <Sheet title={<>남긴 사람들 <small>{number(total)}명</small></>} list close={closeAll} onBack={canBack ? back : undefined}>
+          <PeopleList items={items} mine={mineId} open={open} scroll={peopleScroll} />
         </Sheet>}
-      {visible && panel === "share" &&
-        <ShareSheet share={share} dawn={dawn}
-          close={() => setPanel(null)} notify={setNotice} poster={poster} save={save} />}
-      {visible && panel === "success" && mine.wish && mine.editable &&
+      {visible && top?.kind === "share" &&
+        <ShareSheet share={share} close={closeAll} onBack={canBack ? back : undefined}
+          notify={tell} poster={poster} save={save} />}
+      {visible && top?.kind === "success" && mine.wish && mine.editable &&
         <SuccessSheet wish={mine.wish} dawn={dawn} total={total} prepare={wishPoster}
-          close={() => setPanel(null)} save={save} />}
+          close={closeAll} onBack={canBack ? back : undefined} save={save} />}
       {visible && preview &&
-        <Sheet label="이미지 저장" tall close={() => setPreview("")}>
-          <h2 className="sheet-title">이미지를 길게 눌러 저장해 주세요</h2>
+        <Sheet title="이미지를 길게 눌러 저장해 주세요" preview close={closeAll} onBack={canBack ? back : undefined}>
           {/* 길게 눌러 저장하는 원본 이미지라 next/image로 바꾸지 않습니다. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="poster" src={preview} alt="지금 하늘을 담은 이미지" />
         </Sheet>}
 
-      {(notice || (sky.offline && visible && configured && !fakeStore)) &&
-        <div className="toast" role="status">{notice || "하늘에 다시 연결하고 있어요."}</div>}
+      <Toast key={noticeKey} message={toast} raise={stack.length} />
       {(testing || fakeStore) && <div className="test-mark">{testing ? "테스트 시각" : "가상 별"}</div>}
     </main>
   );

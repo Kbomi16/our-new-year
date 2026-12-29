@@ -5,6 +5,7 @@ import { keywordFor } from "../lib/keywords";
 import { makeMyWishPoster } from "../lib/poster";
 import { defaultShareText, shareTemplates, shareUrl, threadsUrl } from "../lib/share";
 import type { Wish } from "../lib/wishes";
+import Button from "./Button";
 import ShareChoices from "./ShareChoices";
 import Sheet from "./Sheet";
 
@@ -12,9 +13,9 @@ function aborted(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-export default function SuccessSheet({ wish, dawn, total, close, save, prepare }: {
-  wish: Wish; dawn: boolean; total: number; close: () => void; save: (file?: File) => Promise<void>;
-  prepare?: Promise<File> | null;
+export default function SuccessSheet({ wish, dawn, total, close, onBack, save, prepare }: {
+  wish: Wish; dawn: boolean; total: number; close: () => void; onBack?: () => void;
+  save: (file?: File) => Promise<void>; prepare?: Promise<File> | null;
 }) {
   const templates = useMemo(() => shareTemplates({
     dawn, total, wishId: wish.id, memo: wish.memo, editable: true, keyword: keywordFor(wish.id).word,
@@ -62,23 +63,24 @@ export default function SuccessSheet({ wish, dawn, total, close, save, prepare }
   }
 
   return (
-    <Sheet label="내 별이 떴어요" tall close={close}>
-      <h2 className="sheet-title">내 별이 떴어요</h2>
+    <Sheet title="내 별이 떴어요" close={close} onBack={onBack}
+      footer={
+        <div className="sheet-actions">
+          <Button variant="primary" onClick={() => window.open(threadsUrl(text, shareUrl()), "_blank", "noopener,noreferrer")}>Threads에 올리기</Button>
+          <div className={canShareFile ? "pair" : "pair solo"}>
+            <Button variant="ghost" disabled={!file} onClick={() => { if (file) void save(file); }}>이미지 저장</Button>
+            {canShareFile && <Button variant="ghost" onClick={() => { void shareFile(); }}>이미지 공유하기</Button>}
+          </div>
+        </div>
+      }>
       <p className="success-note">이 이미지에는 내 소원만 들어가요</p>
       {preview
         // 공유 미리보기 원본이라 next/image로 바꾸지 않습니다.
         // eslint-disable-next-line @next/next/no-img-element
         ? <img className="wish-poster" src={preview} alt="내 소원이 담긴 이미지" />
-        : waiting ? <div className="wish-poster wait" aria-hidden="true" /> : null}
+        : waiting ? <div className="wish-poster wait" role="status">이미지를 만들고 있어요</div> : null}
       <ShareChoices templates={templates} selected={selected} choose={setSelected} />
-      <button className="primary" type="button"
-        onClick={() => window.open(threadsUrl(text, shareUrl()), "_blank", "noopener,noreferrer")}>Threads에 올리기</button>
       <p className="success-note">이미지는 따로 저장해서 글에 첨부해 주세요</p>
-      <div className="pair">
-        <button className="secondary" type="button" disabled={!file} onClick={() => { if (file) void save(file); }}>이미지 저장</button>
-        {canShareFile && <button className="secondary" type="button" onClick={() => { void shareFile(); }}>이미지 공유하기</button>}
-      </div>
-      <button className="secondary wide" type="button" onClick={close}>하늘 보기</button>
     </Sheet>
   );
 }

@@ -1,13 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatDay } from "../lib/format";
 import type { Wish } from "../lib/wishes";
+import Button from "./Button";
 
 const step = 20;
 
-export default function PeopleList({ items, mine, open }: { items: Wish[]; mine?: number; open: (id: number) => void }) {
+export default function PeopleList({ items, mine, open, scroll }: {
+  items: Wish[]; mine?: number; open: (id: number) => void; scroll?: number;
+}) {
   const [limit, setLimit] = useState(step);
+  useEffect(() => {
+    if (!scroll) return;
+    const body = document.querySelector(".sheet.list .sheet-body");
+    if (body instanceof HTMLElement) body.scrollTop = scroll;
+  }, [scroll]);
   if (!items.length) return <p className="empty">아직 남긴 소원이 없어요. 첫 번째 별을 띄워 보세요.</p>;
   return (
     <>
@@ -26,7 +34,7 @@ export default function PeopleList({ items, mine, open }: { items: Wish[]; mine?
         ))}
       </ol>
       {items.length > limit &&
-        <button className="secondary wide" type="button" onClick={() => setLimit(limit + step)}>더 보기</button>}
+        <Button variant="ghost" className="more" onClick={() => setLimit(limit + step)}>더 보기</Button>}
     </>
   );
 }
