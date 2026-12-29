@@ -76,11 +76,11 @@ test("최근 별 안내는 토스트처럼 잠시만 보여 준다", () => {
 
 test("닉네임 같이 보기는 화면에 있는 별만 가까운 순으로 보여 준다", () => {
   const items = [
-    { id: 1, nickname: "하늘" },
-    { id: 2, nickname: "바다" },
-    { id: 3, nickname: "별" },
+    { id: 1, nickname: "하늘", profile: "sheep" },
+    { id: 2, nickname: "바다", profile: "moon" },
+    { id: 3, nickname: "별", profile: "star" },
   ];
   const marks = nicknameMarks(items, id => id === 2 ? null : { x: id * 10, y: id * 4 }, 1);
-  assert.deepEqual(marks, [{ id: 1, nickname: "하늘", x: 10, y: 4 }]);
+  assert.deepEqual(marks, [{ id: 1, nickname: "하늘", profile: "sheep", x: 10, y: 4 }]);
   assert.deepEqual(nicknameMarks(items, () => null), []);
 });

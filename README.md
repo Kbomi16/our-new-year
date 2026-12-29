@@ -17,7 +17,7 @@ Node.js 22.18 이상과 pnpm이 필요합니다.
 
 1. Supabase에서 이 앱 전용 새 프로젝트를 만듭니다. 다른 앱의 프로젝트는 쓰지 않습니다.
 2. SQL Editor에 `supabase/schema.sql` 전체를 붙여 넣고 한 번 실행합니다. 테이블, 수정 트리거, 읽기 권한, 실시간 등록이 순서대로 만들어지고, 다시 실행해도 데이터가 지워지지 않습니다.
-3. 이미 `wishes`만 만들어 둔 프로젝트라면 파일 맨 아래의 반짝 보내기 SQL과 프로필 SQL을 새 코드 배포 전에 실행합니다. `wish_sparkles` 테이블, `sparkle_count` 열, `profile` 열이 보이는지 확인합니다.
+3. 이미 `wishes`만 만들어 둔 프로젝트라면 파일 맨 아래의 반짝 보내기 SQL, 프로필 SQL, 닉네임 길이 SQL을 새 코드 배포 전에 실행합니다. `wish_sparkles` 테이블, `sparkle_count` 열, `profile` 열이 보이는지 확인합니다.
 4. Table Editor에 `wishes` 테이블이 보이는지 확인합니다.
 5. 프로젝트 설정의 API 화면에서 주소, 공개 키, 비밀 키를 확인합니다.
 

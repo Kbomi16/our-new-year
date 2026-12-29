@@ -399,7 +399,8 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
           <p className="brand">{site.name}</p>
           <div className="top-actions">
             <Button variant="text" onClick={() => { rememberFocus(); setStack([{ kind: "people" }]); }}><Users />남긴 사람들</Button>
-            <Button variant="text" aria-pressed={namesOn} onClick={toggleNames}><Tag />닉네임</Button>
+            <Button variant="text" className="name-toggle" aria-pressed={namesOn}
+              aria-label={namesOn ? "닉네임 끄기" : "닉네임 켜기"} onClick={toggleNames}><Tag />닉네임</Button>
             <Button variant="icon" aria-label="공유하기" onClick={() => { rememberFocus(); setStack([{ kind: "share" }]); }}><Share2 /></Button>
           </div>
         </header>}

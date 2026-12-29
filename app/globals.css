@@ -55,10 +55,23 @@ h1, h2, p { margin: 0; }
 .brand { flex: none; font-size: 17px; font-weight: 700; letter-spacing: -0.3px; white-space: nowrap; }
 .top-actions { display: flex; flex: none; align-items: center; gap: 2px; }
 .top-actions .btn-text { padding: 0 8px; color: rgb(242 244 246 / 0.86); white-space: nowrap; }
+.top-actions .name-toggle {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgb(242 244 246 / 0.28);
+  border-radius: 999px;
+  color: rgb(242 244 246 / 0.72);
+}
+.top-actions .name-toggle[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
 .top-actions svg { width: 20px; height: 20px; }
 @media (max-width: 360px) {
   .brand { font-size: 15px; }
   .top-actions .btn-text { padding: 0 6px; font-size: 13px; }
+  .top-actions .name-toggle { padding: 0 8px; }
 }
 
 .bottom {
@@ -435,8 +448,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   position: absolute;
   top: 0;
   left: 0;
-  padding: 2px 6px;
-  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 2px;
+  border-radius: 999px;
   background: rgb(7 11 28 / 0.62);
   color: #F2F4F6;
   font-size: 12px;
@@ -444,6 +460,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   white-space: nowrap;
   translate: -50% calc(-100% - 10px);
 }
+.sky-name img {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.sky-name[hidden] { display: none; }
 .count-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 15px; color: rgb(242 244 246 / 0.8); }
 .count-row b { color: #fff; font-weight: 700; }
 .success-note { margin: 8px 0 12px; font-size: 14px; color: var(--sub); }

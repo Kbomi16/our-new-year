@@ -12,17 +12,17 @@ export function recentLabel(nickname: string, createdAt: number, now: number) {
 /** 최근 별 안내는 토스트처럼 이 시간 동안만 가운데에 보여 줍니다. */
 export const recentHoldMs = 3600;
 
-/** 화면에 보이는 별의 닉네임만 가까운 순으로 모읍니다. */
-export function nicknameMarks<T extends { id: number; nickname: string }>(
+/** 화면에 보이는 별의 닉네임과 프로필만 가까운 순으로 모읍니다. */
+export function nicknameMarks<T extends { id: number; nickname: string; profile: string }>(
   items: T[],
   project: (id: number) => { x: number; y: number } | null,
   limit = 36,
 ) {
-  const marks: { id: number; nickname: string; x: number; y: number }[] = [];
+  const marks: { id: number; nickname: string; profile: string; x: number; y: number }[] = [];
   for (const item of items) {
     const point = project(item.id);
     if (!point) continue;
-    marks.push({ id: item.id, nickname: item.nickname, x: point.x, y: point.y });
+    marks.push({ id: item.id, nickname: item.nickname, profile: item.profile, x: point.x, y: point.y });
     if (marks.length >= limit) break;
   }
   return marks;

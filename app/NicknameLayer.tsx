@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { nicknameMarks } from "../lib/engage";
+import { defaultProfile, parseProfile, profileSrc } from "../lib/profiles";
 import type { Wish } from "../lib/wishes";
 
 export default function NicknameLayer({ items, project }: {
@@ -26,10 +27,19 @@ export default function NicknameLayer({ items, project }: {
           if (!(found instanceof HTMLElement)) {
             node.dataset.id = String(mark.id);
             node.className = "sky-name";
+            const icon = document.createElement("img");
+            icon.alt = "";
+            const label = document.createElement("span");
+            node.append(icon, label);
             host.append(node);
           }
-          node.textContent = mark.nickname;
+          const icon = node.querySelector("img");
+          const label = node.querySelector("span");
+          if (icon instanceof HTMLImageElement) icon.src = profileSrc(parseProfile(mark.profile) ?? defaultProfile);
+          if (label instanceof HTMLElement) label.textContent = mark.nickname;
+          node.hidden = false;
           node.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
+          node.hidden = covered(node);
         }
       }
       frame = requestAnimationFrame(place);
@@ -39,4 +49,12 @@ export default function NicknameLayer({ items, project }: {
   }, [items, project]);
 
   return <div ref={root} className="sky-names" aria-hidden="true" />;
+}
+
+function covered(node: HTMLElement) {
+  const box = node.getBoundingClientRect();
+  return [".top", ".bottom", ".recent"].some(selector => {
+    const area = document.querySelector(selector)?.getBoundingClientRect();
+    return Boolean(area && box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top);
+  });
 }

@@ -24,7 +24,7 @@ export type WishRow = {
 };
 
 export const publicColumns = "id, nickname, memo, profile, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at, sparkle_count";
-export const limits = { nickname: 10, memo: 80 };
+export const limits = { nickname: 8, memo: 80 };
 export const emptyDraft: Draft = { nickname: "", memo: "", profile: defaultProfile };
 
 export function toWish(row: WishRow): Wish {
