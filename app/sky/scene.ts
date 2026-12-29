@@ -2,8 +2,9 @@ import {
   MathUtils, PerspectiveCamera, Vector2, Vector3, type Scene, type WebGLRenderer,
 } from "three";
 import { Group } from "three";
+import { openingYaw } from "../../lib/sky-view";
 import type { Wish } from "../../lib/wishes";
-import { stage } from "../../lib/show";
+import { stage, sunHeight } from "../../lib/show";
 import { createBackdrop, type Shared } from "./backdrop";
 import { Fireworks } from "./fireworks";
 import { StarField } from "./stars";
@@ -18,13 +19,15 @@ export type Frame = {
 };
 
 /** 올려다보는 각도입니다. 양수가 위쪽입니다. */
-export const pitch = { min: -0.16, max: 1.35, start: 0.22 };
+export const pitch = { min: -0.10, max: 1.20, start: 0.115 };
+export const defaultFov = 68;
 export const eyeHeight = 1.7;
 
 export class SkyScene {
   readonly group = new Group();
   private shared: Shared = {
     uTime: { value: 0 }, uDawn: { value: 0 }, uSun: { value: 0 }, uDim: { value: 1 }, uPixel: { value: 1 }, uCalm: { value: 0 },
+    uDetail: { value: 1 }, uStars: { value: 1 },
   };
   private backdrop;
   private field: StarField;
@@ -40,7 +43,10 @@ export class SkyScene {
   yaw = 0;
   tilt = pitch.start;
   private goal: { yaw: number; tilt: number; fov: number } | null = null;
-  private fov = 62;
+  private fov = defaultFov;
+  private opened = false;
+  private beforeFocus: { yaw: number; tilt: number; fov: number } | null = null;
+  private facedSun = false;
   private idle = 0;
   private spin = { yaw: 0, tilt: 0 };
   private parallax = new Vector2();
@@ -55,11 +61,20 @@ export class SkyScene {
   }
 
   setQuality(quality: number) {
+    this.shared.uDetail.value = quality > 0 ? 1 : 0;
+    this.shared.uStars.value = quality >= 2 ? 1 : quality === 1 ? 0.65 : 0.38;
     this.field.group.children[0].visible = quality > 0;
+    for (const child of this.backdrop.group.children) {
+      if (child.userData.mirror) child.visible = quality > 0;
+    }
   }
 
   sync(items: Wish[], animate: boolean) {
     this.field.sync(items, animate);
+    if (!this.opened && items.length) {
+      this.yaw = openingYaw(items);
+      this.opened = true;
+    }
     this.look();
     this.aim();
   }
@@ -79,7 +94,7 @@ export class SkyScene {
     const at = this.field.position(this.facing, new Vector3(), false);
     if (!at) return;
     const yaw = Math.atan2(at.x, -at.z);
-    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: pitch.start, fov: 62 };
+    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: pitch.start, fov: defaultFov };
     this.facing = null;
   }
 
@@ -101,7 +116,7 @@ export class SkyScene {
 
   spotlight(id: number | null, turn: boolean) {
     this.field.spotlight(id);
-    if (id === null || !turn || this.moved || this.calm) {
+    if (id === null || !turn || this.moved || this.calm || this.shared.uDawn.value > 0.85) {
       this.aiming = null;
       return;
     }
@@ -119,8 +134,7 @@ export class SkyScene {
     const at = this.field.position(this.aiming, new Vector3(), false);
     if (!at) return;
     const yaw = Math.atan2(at.x, -at.z);
-    const tilt = Math.asin(MathUtils.clamp(at.y / at.length(), -1, 1));
-    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: MathUtils.clamp(tilt, pitch.min, pitch.max), fov: 62 };
+    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: pitch.start, fov: defaultFov };
     this.aiming = null;
   }
 
@@ -137,15 +151,18 @@ export class SkyScene {
     this.field.setFocus(id);
     this.idle = 0;
     if (id === null) {
-      this.goal = null;
+      if (this.shared.uDawn.value > 0.98) this.goal = { yaw: this.yaw + shortWay(this.yaw, 0), tilt: pitch.start, fov: defaultFov };
+      else if (this.beforeFocus) this.goal = this.beforeFocus;
+      this.beforeFocus = null;
       return;
     }
+    if (!this.beforeFocus) this.beforeFocus = { yaw: this.yaw, tilt: this.tilt, fov: this.fov };
     const at = this.field.position(id, new Vector3(), false);
     if (!at) return;
     const yaw = Math.atan2(at.x, -at.z);
     const tilt = Math.asin(MathUtils.clamp(at.y / at.length(), -1, 1));
     // 시트가 아래를 가리므로 별을 화면 위쪽에 두려고 조금 아래를 봅니다.
-    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: MathUtils.clamp(tilt - 0.16, pitch.min, pitch.max), fov: 42 };
+    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: MathUtils.clamp(tilt - 0.16, pitch.min, pitch.max), fov: 46 };
   }
 
   pick(camera: PerspectiveCamera, x: number, y: number, width: number, height: number) {
@@ -174,24 +191,28 @@ export class SkyScene {
       if (now.turn > 0) {
         const target = this.yaw + shortWay(this.yaw, 0);
         this.yaw += (target - this.yaw) * now.turn * (1 - Math.exp(-dt * 1.6));
-        this.tilt += (0.2 - this.tilt) * now.turn * (1 - Math.exp(-dt * 1.6));
+        this.tilt += (pitch.start - this.tilt) * now.turn * (1 - Math.exp(-dt * 1.6));
       }
-      this.fireworks.update(frame.show);
+      this.fireworks.update(this.calm ? null : frame.show);
     } else {
       s.uDawn.value += (frame.dawn - s.uDawn.value) * ease;
       s.uSun.value += (frame.dawn - s.uSun.value) * ease;
+      if (frame.dawn > 0.98 && !this.facedSun) {
+        this.goal = { yaw: this.yaw + shortWay(this.yaw, 0), tilt: pitch.start, fov: defaultFov };
+        this.facedSun = true;
+      }
       this.fireworks.update(null);
     }
     s.uDim.value += (frame.dim - s.uDim.value) * (this.started ? 1 - Math.exp(-dt * 6) : 1);
     this.started = true;
 
     if (this.goal) {
-      const k = 1 - Math.exp(-dt * 3.4);
+      const k = this.calm ? 1 : 1 - Math.exp(-dt * 3.4);
       this.yaw += (this.goal.yaw - this.yaw) * k;
       this.tilt += (this.goal.tilt - this.tilt) * k;
       this.fov += (this.goal.fov - this.fov) * k;
     } else {
-      this.fov += (62 - this.fov) * (1 - Math.exp(-dt * 3));
+      this.fov += (defaultFov - this.fov) * (1 - Math.exp(-dt * 3));
       if (!auto) this.spin.yaw = this.spin.tilt = 0;
       const coast = Math.abs(this.spin.yaw) > 0.002 || Math.abs(this.spin.tilt) > 0.002;
       if (coast) {
@@ -205,8 +226,7 @@ export class SkyScene {
         this.spin.yaw = this.spin.tilt = 0;
         this.idle += dt;
       }
-      // 몇 초 동안 조작이 없으면 아주 느리게 돕니다.
-      if (auto && !this.calm && !showing && this.idle > 4) this.yaw += dt * 0.012;
+      if (this.calm) this.spin.yaw = this.spin.tilt = 0;
     }
     this.tilt = MathUtils.clamp(this.tilt, pitch.min, pitch.max);
 
@@ -254,7 +274,7 @@ export class SkyScene {
       gl.setPixelRatio(1);
       gl.setSize(width, height, false);
       camera.aspect = width / height;
-      camera.fov = 70;
+      camera.fov = defaultFov;
       camera.updateProjectionMatrix();
       this.shared.uPixel.value = height / 844;
       this.shared.uDim.value = 1;
@@ -273,9 +293,27 @@ export class SkyScene {
     return output;
   }
 
+  /** 해의 화면 위치와 반지름입니다. 이름표가 해를 피할 때 씁니다. */
+  sunScreen(camera: PerspectiveCamera, width: number, height: number) {
+    if (this.shared.uSun.value <= 0.02) return null;
+    const y = sunHeight(this.shared.uSun.value);
+    const at = new Vector3(0, y, -1).normalize().multiplyScalar(600);
+    const view = at.clone().applyMatrix4(camera.matrixWorldInverse);
+    if (view.z > 0) return null;
+    at.project(camera);
+    const grow = Math.min(1, Math.max(0, (this.shared.uDawn.value - 0.19825) / (0.94 - 0.19825)));
+    const radius = (0.068 + (0.082 - 0.068) * grow * grow * (3 - 2 * grow)) * height / (camera.fov * Math.PI / 180);
+    return { x: (at.x * 0.5 + 0.5) * width, y: (0.5 - at.y * 0.5) * height, radius };
+  }
+
   dispose() {
     this.field.dispose();
     this.fireworks.dispose();
+    this.backdrop.group.traverse(object => {
+      const mesh = object as { geometry?: { dispose: () => void }; material?: { dispose: () => void } };
+      mesh.geometry?.dispose();
+      mesh.material?.dispose();
+    });
   }
 }
 

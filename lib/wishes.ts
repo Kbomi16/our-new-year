@@ -50,6 +50,20 @@ export function skyPoint({ azimuth, altitude }: Star, radius: number) {
   return { x: Math.cos(h) * Math.sin(a) * radius, y: Math.sin(h) * radius, z: -Math.cos(h) * Math.cos(a) * radius };
 }
 
+/** 저장된 좌표는 그대로 두고, 화면에 보이는 자리만 낮고 가운데로 모읍니다. */
+export function displayStar({ azimuth, altitude }: { azimuth: number; altitude: number }) {
+  const wrapped = ((azimuth + 180) % 360 + 360) % 360 - 180;
+  const shown = altitude <= 40
+    ? 10 + (altitude - 15) * (18 / 25)
+    : 28 + (altitude - 40) * (22 / 40);
+  const facing = wrapped - 0.32 * Math.sin(wrapped * Math.PI / 180) * 180 / Math.PI;
+  return { azimuth: facing, altitude: shown };
+}
+
+export function displayPoint(star: { azimuth: number; altitude: number }, radius: number) {
+  return skyPoint({ ...star, ...displayStar(star) } as Star, radius);
+}
+
 /** Postgres char_length와 같게 유니코드 코드 포인트로 셉니다. */
 export function countChars(value: string) {
   return [...value].length;

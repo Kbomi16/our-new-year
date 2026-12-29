@@ -3,7 +3,7 @@ import { seeded } from "../../lib/random";
 import type { Shared } from "./backdrop";
 
 const palette = [
-  [1, 0.84, 0.5], [1, 0.84, 0.5], [1, 1, 0.96], [1, 1, 0.96], [0.62, 0.48, 1], [0.78, 0.6, 1],
+  [1, 0.84, 0.5], [1, 0.84, 0.5], [1, 1, 0.96], [1, 1, 0.96], [1, 0.92, 0.72], [1, 0.96, 0.86],
 ];
 
 type Burst = { at: number; azimuth: number; altitude: number; color: number[]; count: number; seed: number };
@@ -50,13 +50,13 @@ export class Fireworks {
           float t = uShow - aStart;
           vec3 world = position;
           float alpha = 0.0;
-          float size = 3.0;
+          float size = 1.8;
           if (aKind < 0.5) {
             // 올라가는 꼬리
             float rise = clamp(t / 1.1, 0.0, 1.0);
             world.y = mix(-2.0, position.y, rise) - aSeed * 6.0 * rise;
             alpha = t > 0.0 && t < 1.1 ? (1.0 - aSeed) * 0.8 : 0.0;
-            size = 2.4;
+            size = 1.5;
           } else if (t >= 1.1) {
             float age = t - 1.1;
             float life = aLife;
@@ -64,7 +64,7 @@ export class Fireworks {
             world.y -= 4.2 * age * age;
             alpha = clamp(1.0 - age / life, 0.0, 1.0);
             alpha *= 0.75 + 0.25 * sin(age * 30.0 + aSeed * 40.0);
-            size = 6.2 * (0.7 + 0.3 * alpha);
+            size = 2.1 * (0.7 + 0.3 * alpha);
           }
           if (uMirror > 0.5) {
             world.y = -world.y;
@@ -95,12 +95,12 @@ export class Fireworks {
     this.start = show;
     const random = seeded(`fireworks-${Math.round(facing * 10)}`);
     this.bursts = [];
-    for (let i = 0; i < 26; i++) {
-      const near = i % 3 !== 2;
+    for (let i = 0; i < 18; i++) {
+      const at = 0.15 + i * 0.38 + random() * 0.12;
       this.bursts.push({
-        at: 0.2 + i * 0.36 + random() * 0.2,
-        azimuth: near ? facing + (random() - 0.5) * 1.3 : random() * Math.PI * 2,
-        altitude: 0.32 + random() * 0.42,
+        at,
+        azimuth: at > 5 ? (random() - 0.5) * 0.38 : facing + (random() - 0.5) * 0.38,
+        altitude: 0.28 + random() * 0.34,
         color: palette[Math.floor(random() * palette.length)],
         count: this.perBurst,
         seed: random(),

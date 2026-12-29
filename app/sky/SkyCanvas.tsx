@@ -4,7 +4,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerspectiveCamera } from "three";
 import type { Wish } from "../../lib/wishes";
-import { eyeHeight, pitch, SkyScene, type Frame } from "./scene";
+import { skyQuality } from "../../lib/sky-view";
+import { defaultFov, eyeHeight, pitch, SkyScene, type Frame } from "./scene";
 
 export type SkyHandle = {
   capture: (width: number, height: number) => HTMLCanvasElement | null;
@@ -16,6 +17,7 @@ export type SkyHandle = {
   spotlight: (id: number | null, turn: boolean) => void;
   flash: (id: number) => void;
   moved: () => boolean;
+  sun: () => { x: number; y: number; radius: number } | null;
 };
 
 export type SkyProps = {
@@ -32,6 +34,12 @@ export type SkyProps = {
 };
 
 const tapSlop = 8;
+
+function pixelRatio(quality: number, mobile: boolean) {
+  if (quality <= 0) return 1;
+  if (quality === 1) return Math.min(devicePixelRatio, 1.25);
+  return Math.min(devicePixelRatio, mobile ? 1.5 : 2);
+}
 
 function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, handle, mobile, calm, setDpr }: SkyProps & {
   mobile: boolean; calm: boolean; setDpr: (dpr: number) => void;
@@ -52,7 +60,14 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
   }, [world, items, ready]);
 
   useEffect(() => { world.setFocus(focus); }, [world, focus]);
-  useEffect(() => { world.setQuality(level.current.quality); }, [world]);
+  useEffect(() => {
+    const next = quality ?? level.current.quality;
+    level.current.quality = next;
+    world.setQuality(next);
+    if (quality !== undefined) {
+      setDpr(pixelRatio(quality, mobile));
+    }
+  }, [world, quality, setDpr, mobile]);
   useEffect(() => { onReady(); }, [onReady]);
 
   useImperativeHandle(handle, () => ({
@@ -64,6 +79,7 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
     spotlight: (id, turn) => world.spotlight(id, turn),
     flash: id => world.flash(id),
     moved: () => world.moved,
+    sun: () => world.sunScreen(camera, size.width, size.height),
   }), [world, gl, scene, camera, size]);
 
   useEffect(() => {
@@ -108,7 +124,7 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const gap = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) camera.fov = Math.min(70, Math.max(40, camera.fov * pinch / gap));
+        if (pinch) camera.fov = Math.min(74, Math.max(46, camera.fov * pinch / gap));
         pinch = gap;
       }
     }
@@ -129,7 +145,7 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
     }
     function wheel(event: WheelEvent) {
       world.touch();
-      if (!locked) camera.fov = Math.min(70, Math.max(40, camera.fov + event.deltaY * 0.02));
+      if (!locked) camera.fov = Math.min(74, Math.max(46, camera.fov + event.deltaY * 0.02));
     }
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
@@ -150,16 +166,25 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
   useFrame((state, delta) => {
     world.update(delta, camera, state.size.height, state.viewport.dpr, frame(), !locked);
     const now = level.current;
-    if (quality !== undefined || now.quality === 0 || delta > 0.5) return;
-    now.warm += delta;
+    if (quality !== undefined) {
+      if (now.quality !== quality) {
+        now.quality = quality;
+        world.setQuality(quality);
+        setDpr(pixelRatio(quality, mobile));
+      }
+      return;
+    }
+    if (now.quality === 0) return;
+    const step = Math.min(delta, 1);
+    now.warm += step;
     if (now.warm < 2.5) return;
-    now.seconds += delta;
+    now.seconds += step;
     now.frames += 1;
     if (now.seconds < 2) return;
     if (now.frames / now.seconds < 40) {
       now.quality -= 1;
       world.setQuality(now.quality);
-      setDpr(1);
+      setDpr(pixelRatio(now.quality, mobile));
       now.warm = 0;
     }
     now.seconds = now.frames = 0;
@@ -171,13 +196,21 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
 export default function SkyCanvas(props: SkyProps) {
   const [device] = useState(() => {
     const mobile = matchMedia("(pointer: coarse)").matches || Math.min(innerWidth, innerHeight) < 600;
+    const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+    const low = skyQuality({
+      deviceMemory: nav.deviceMemory,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      saveData: nav.connection?.saveData,
+    }) === 0;
     return {
       mobile,
       calm: matchMedia("(prefers-reduced-motion: reduce)").matches,
-      dpr: Math.min(devicePixelRatio, mobile ? 1.5 : 2),
+      low,
+      dpr: low ? 1 : Math.min(devicePixelRatio, mobile ? 1.5 : 2),
     };
   });
   const [dpr, setDpr] = useState(device.dpr);
+  const [qualityStart] = useState(device.low ? 0 : 2);
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
@@ -189,9 +222,9 @@ export default function SkyCanvas(props: SkyProps) {
 
   return (
     <Canvas flat linear dpr={dpr} frameloop={hidden ? "never" : "always"}
-      camera={{ position: [0, eyeHeight, 0], fov: 62, near: 0.1, far: 2000 }}
-      gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}>
-      <World {...props} mobile={device.mobile} calm={device.calm} setDpr={setDpr} />
+      camera={{ position: [0, eyeHeight, 0], fov: defaultFov, near: 0.1, far: 2000 }}
+      gl={{ antialias: !device.low, alpha: false, powerPreference: "high-performance" }}>
+      <World {...props} quality={props.quality ?? (device.low ? qualityStart : props.quality)} mobile={device.mobile} calm={device.calm} setDpr={setDpr} />
     </Canvas>
   );
 }

@@ -14,41 +14,74 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) {
   float v = 0.0, a = 0.5;
-  for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
   return v;
 }
 `;
 
-/** 밤과 해돋이 하늘을 하나의 값으로 섞습니다. 해는 북쪽(방위각 0) 산 너머에서 뜹니다. */
+/** 밤과 해돋이 하늘을 하나의 값으로 섞습니다. 해는 북쪽 산 너머에서 뜹니다. */
 export const skyGlsl = `
-vec3 sunDirection(float sun) { return normalize(vec3(0.0, mix(-0.1, 0.2, sun), -1.0)); }
+float brightDawn(float dawn) { return smoothstep(0.19825, 0.70, dawn); }
 
-vec3 skyColor(vec3 d, float dawn, float sun, float time) {
-  float h = d.y;
-  vec3 night = mix(vec3(0.28, 0.30, 0.52), vec3(0.10, 0.12, 0.28), smoothstep(0.0, 0.32, h));
-  night = mix(night, vec3(0.02, 0.025, 0.07), smoothstep(0.28, 0.95, h));
-  // 은하수 먼지 띠
-  vec3 axis = normalize(vec3(0.86, 0.22, 0.36));
-  float band = dot(d, axis);
-  float dust = fbm(d.xz * 3.0 + d.y * 4.0) * 0.6 + fbm(d.xy * 7.0 + 3.0) * 0.4;
-  float milky = exp(-band * band * 18.0) * smoothstep(-0.02, 0.18, h);
-  night += vec3(0.55, 0.56, 0.7) * milky * (0.45 + 0.7 * dust);
-  night -= vec3(0.04) * milky * smoothstep(0.45, 0.7, dust) * 0.6;
-  // 지평선의 빛공해와 옅은 새벽빛
-  float glow = exp(-max(h, 0.0) * 8.0);
-  night += vec3(0.16, 0.12, 0.26) * glow * 0.9 + vec3(0.08, 0.08, 0.16) * glow * max(0.0, -d.z);
+float sunHeight(float sun) {
+  if (sun <= 0.0377) return mix(-0.13, 0.225, sun);
+  float u = (sun - 0.0377) / 0.9623;
+  return -0.1166335 + 0.3416335 * (u + 4.0 * u * u * (1.0 - u) * (1.0 - u));
+}
 
-  vec3 s = sunDirection(sun);
+vec3 sunDirection(float sun) { return normalize(vec3(0.0, sunHeight(sun), -1.0)); }
+
+vec3 nightSky(float h) {
+  vec3 color = mix(vec3(0.235, 0.259, 0.412), vec3(0.114, 0.153, 0.298), smoothstep(0.0, 0.20, h));
+  color = mix(color, vec3(0.063, 0.098, 0.216), smoothstep(0.20, 0.46, h));
+  return mix(color, vec3(0.027, 0.047, 0.125), smoothstep(0.46, 1.0, h));
+}
+
+vec3 daySky(vec3 d, float h) {
   float toward = max(dot(normalize(vec3(d.x, 0.0, d.z)), vec3(0.0, 0.0, -1.0)), 0.0);
-  vec3 day = mix(vec3(0.99, 0.78, 0.58), vec3(0.62, 0.6, 0.86), smoothstep(0.0, 0.3, h));
-  day = mix(day, vec3(0.3, 0.42, 0.78), smoothstep(0.25, 0.95, h));
-  day = mix(day, vec3(1.0, 0.86, 0.62), pow(toward, 3.0) * exp(-max(h, 0.0) * 3.0) * 0.8);
-  float disc = smoothstep(0.9986, 0.99935, dot(d, s));
-  day += vec3(1.0, 0.93, 0.75) * (disc * 1.15 + pow(max(dot(d, s), 0.0), 220.0) * 0.45) * smoothstep(-0.02, 0.04, s.y + 0.1);
+  vec3 day = mix(vec3(0.988, 0.780, 0.580), vec3(0.620, 0.600, 0.859), smoothstep(0.0, 0.30, h));
+  day = mix(day, vec3(0.439, 0.510, 0.812), smoothstep(0.25, 0.95, h));
+  return mix(day, vec3(1.0, 0.859, 0.620), pow(toward, 3.0) * exp(-max(h, 0.0) * 3.0) * 0.80);
+}
 
-  vec3 color = mix(night, day, dawn);
-  // 해돋이 동안 지평선이 먼저 밝아집니다.
-  color += vec3(0.35, 0.2, 0.12) * glow * dawn * (1.0 - dawn) * 2.0;
+vec3 baseSky(vec3 d, float dawn, float sun) {
+  float h = d.y;
+  float bright = brightDawn(dawn);
+  vec3 night = nightSky(h);
+  float horizonGlow = exp(-max(h, 0.0) * 6.5);
+  vec3 horizon = mix(vec3(0.42, 0.36, 0.58), vec3(0.78, 0.52, 0.48), dawn);
+  vec3 early = mix(night, horizon, horizonGlow * dawn * (1.0 - bright) * 0.88);
+  early += vec3(0.35, 0.20, 0.12) * horizonGlow * dawn * (1.0 - dawn) * 1.2;
+  vec3 color = mix(early, daySky(d, h), bright);
+  vec3 s = sunDirection(sun);
+  float sd = length(d - s);
+  float shown = smoothstep(0.0, 0.22, sun);
+  float radius = mix(0.068, 0.082, smoothstep(0.19825, 0.94, dawn));
+  float disc = 1.0 - smoothstep(radius * 0.72, radius * 1.06, sd);
+  float glow = (0.52 * exp(-pow(sd / 0.125, 2.0)) + 0.22 * exp(-pow(sd / 0.30, 2.0))) * shown;
+  color = mix(color, vec3(1.0, 0.910, 0.745), glow);
+  color = mix(color, vec3(1.0, 1.0, 0.980), disc * shown);
+  return color;
+}
+
+vec3 milkyWay(vec3 d, float detail) {
+  vec3 axis = normalize(vec3(0.85, -0.42, -0.157));
+  float off = dot(d, axis);
+  float wide = exp(-off * off * 25.0);
+  float core = exp(-off * off * 150.0);
+  float lane = 0.0;
+  if (detail > 0.5 && wide > 0.02) {
+    float dust = fbm(d.xz * 2.4 + d.y * 3.1);
+    lane = smoothstep(0.42, 0.72, dust) * (0.35 + 0.65 * core);
+  }
+  vec3 glow = mix(vec3(0.467, 0.510, 0.663), vec3(0.745, 0.694, 0.627), core);
+  return glow * (wide * 0.34 + core * 0.52) * (1.0 - lane * 0.72) * smoothstep(-0.04, 0.12, d.y);
+}
+
+vec3 detailedSky(vec3 d, float dawn, float sun, float detail) {
+  vec3 color = baseSky(d, dawn, sun);
+  float fade = 1.0 - brightDawn(dawn);
+  if (fade > 0.001) color += milkyWay(d, detail) * fade;
   return color;
 }
 `;
