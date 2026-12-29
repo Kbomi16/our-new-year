@@ -417,7 +417,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
         </section>}
 
       {visible && writing &&
-        <Sheet label={editing ? "내 소원 수정" : "소원 남기기"} tall back close={leave}>
+        <Sheet label={editing ? "내 소원 수정" : "소원 남기기"} back close={leave}>
           <WriteForm draft={draft} editing={editing} saving={saving} error={error}
             change={setDraft} submit={submit} />
         </Sheet>}

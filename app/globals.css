@@ -172,7 +172,8 @@ h1, h2, p { margin: 0; }
 }
 .sheet::backdrop { background: rgb(0 0 0 / 0.35); }
 .sheet.tall { height: min(78dvh, 680px); }
-.sheet-body { max-height: inherit; height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--side) max(20px, calc(env(safe-area-inset-bottom) + 12px)); }
+.sheet-body { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--side) max(20px, calc(env(safe-area-inset-bottom) + 12px)); }
+.sheet.tall .sheet-body { height: 100%; }
 .grab { display: grid; place-items: center; height: 28px; touch-action: none; cursor: grab; }
 .grab i { width: 40px; height: 4px; border-radius: 9px; background: #3a3a44; }
 .sheet-back {
