@@ -17,7 +17,7 @@ create table if not exists public.wishes (
   edit_secret_hash text not null unique,
   deleted_at timestamptz,
   constraint wishes_nickname_check check (
-    nickname = btrim(nickname) and char_length(nickname) between 1 and 10
+    nickname = btrim(nickname) and char_length(nickname) between 1 and 8
   ),
   constraint wishes_memo_check check (
     memo = btrim(memo) and char_length(memo) between 1 and 80
@@ -187,5 +187,59 @@ $$;
 
 revoke all on function public.send_wish_sparkle(bigint, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.send_wish_sparkle(bigint, uuid, uuid) to service_role;
+
+commit;
+
+-- 프로필 아이콘. 기존 wishes 테이블이 있는 상태에서 실행합니다.
+begin;
+
+alter table public.wishes
+  add column if not exists profile text not null default 'star';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'wishes_profile_check'
+      and conrelid = 'public.wishes'::regclass
+  ) then
+    alter table public.wishes
+      add constraint wishes_profile_check
+      check (profile in ('star', 'moon', 'comet', 'sheep', 'tteokguk', 'pouch', 'cloud', 'heart'));
+  end if;
+end;
+$$;
+
+grant select (profile) on table public.wishes to anon, authenticated;
+
+commit;
+
+-- 고양이, 여우를 빼고 떡국, 복주머니를 넣습니다. 이미 프로필 SQL을 실행한 프로젝트에서 실행합니다.
+begin;
+
+update public.wishes
+set profile = 'star'
+where profile in ('cat', 'fox');
+
+update public.wishes
+set profile = 'sheep'
+where profile = 'rabbit';
+
+alter table public.wishes drop constraint if exists wishes_profile_check;
+
+alter table public.wishes
+  add constraint wishes_profile_check
+  check (profile in ('star', 'moon', 'comet', 'sheep', 'tteokguk', 'pouch', 'cloud', 'heart'));
+
+commit;
+
+-- 닉네임은 최대 8글자입니다. 이미 wishes 테이블이 있는 프로젝트에서 실행합니다.
+begin;
+
+alter table public.wishes drop constraint if exists wishes_nickname_check;
+
+alter table public.wishes
+  add constraint wishes_nickname_check
+  check (nickname = btrim(nickname) and char_length(nickname) between 1 and 8);
 
 commit;

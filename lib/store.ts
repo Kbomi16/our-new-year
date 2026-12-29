@@ -22,7 +22,7 @@ const fullGap = 8000;
 export const emptySky: Sky = { items: [], total: 0, ready: false, offline: false };
 
 function same(a: Wish | undefined, b: Wish) {
-  return a !== undefined && a.nickname === b.nickname && a.memo === b.memo && a.sparkleCount === b.sparkleCount;
+  return a !== undefined && a.nickname === b.nickname && a.memo === b.memo && a.profile === b.profile && a.sparkleCount === b.sparkleCount;
 }
 
 function keepSparkles(previous: Wish | undefined, next: Wish): Wish {

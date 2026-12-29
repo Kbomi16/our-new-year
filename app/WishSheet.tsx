@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { formatDay } from "../lib/format";
 import type { Wish } from "../lib/wishes";
+import Avatar from "./Avatar";
 import Button from "./Button";
 import KeywordCard, { useKeywordPoster } from "./KeywordCard";
 import Sheet from "./Sheet";
@@ -116,7 +117,7 @@ export default function WishSheet({
       <Sheet close={close} onBack={onBack}
         title={
           <span className="wish-head">
-            <span className="avatar" aria-hidden="true">{[...item.nickname][0]}</span>
+            <Avatar profile={item.profile} nickname={item.nickname} />
             <span><strong>{item.nickname} 님</strong><time dateTime={new Date(item.createdAt).toISOString()}>{formatDay(item.createdAt)}</time></span>
           </span>
         }

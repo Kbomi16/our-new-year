@@ -39,7 +39,9 @@ export async function POST(request: Request) {
 
     const secret = newEditSecret();
     const { data, error } = await client.from("wishes").insert({
-      ...draft,
+      nickname: draft.nickname,
+      memo: draft.memo,
+      profile: draft.profile,
       azimuth: star.azimuth,
       altitude: star.altitude,
       size: star.size,
@@ -73,7 +75,11 @@ export async function PATCH(request: Request) {
     const row = await ownedWish(client);
     if (!row) return fail("내 소원만 수정할 수 있어요.", 403);
     if (row.deleted_at) return fail("숨겨진 소원은 수정할 수 없어요.", 403);
-    const { data, error } = await client.from("wishes").update(draft)
+    const { data, error } = await client.from("wishes").update({
+      nickname: draft.nickname,
+      memo: draft.memo,
+      profile: draft.profile,
+    })
       .eq("id", row.id).is("deleted_at", null).select(publicColumns).maybeSingle();
     if (error) throw error;
     if (!data) return fail("숨겨진 소원은 수정할 수 없어요.", 403);

@@ -13,18 +13,18 @@ const draft = { nickname: "보미", memo: "<b>모두 건강하길</b>" };
 test("필수 입력과 길이만 통과하고 소원은 텍스트 그대로 둔다", () => {
   for (const invalid of [
     { nickname: "   " }, { memo: "\n \t" }, { nickname: 2 }, { memo: [] },
-    { nickname: "가".repeat(11) }, { memo: "나".repeat(81) }, { nickname: "두\n줄" },
+    { nickname: "가".repeat(9) }, { memo: "나".repeat(81) }, { nickname: "두\n줄" },
     { nickname: "\u200b\u200b" }, { memo: "\u3164" }, { memo: "널\u0000" }, { memo: "\ud83c" },
   ]) assert.equal(parseDraft({ ...draft, ...invalid }), null, JSON.stringify(invalid));
   assert.equal(parseDraft(null), null);
-  assert.deepEqual(parseDraft({ ...draft, nickname: " 보미 ", id: 42 }), draft);
+  assert.deepEqual(parseDraft({ ...draft, nickname: " 보미 ", id: 42 }), { ...draft, profile: "star" });
 });
 
 test("글자 수는 유니코드 코드 포인트로 센다", () => {
   assert.equal(countChars("⭐소원"), 3);
-  assert.ok(parseDraft({ ...draft, nickname: "⭐".repeat(10), memo: "✨".repeat(80) }));
-  assert.equal(parseDraft({ ...draft, nickname: "⭐".repeat(11) }), null);
-  assert.equal(clipChars("⭐".repeat(12), 10), "⭐".repeat(10));
+  assert.ok(parseDraft({ ...draft, nickname: "⭐".repeat(8), memo: "✨".repeat(80) }));
+  assert.equal(parseDraft({ ...draft, nickname: "⭐".repeat(9) }), null);
+  assert.equal(clipChars("⭐".repeat(12), 8), "⭐".repeat(8));
 });
 
 test("별 자리는 키마다 정해져 있고 첫 화면부터 360도에 퍼진다", () => {
@@ -86,6 +86,8 @@ test("DB는 공개 열 읽기만 허용하고 별 색 목록이 코드와 같다
   assert.match(sql, /force row level security/);
   assert.match(sql, /using \(deleted_at is null\)/);
   assert.match(sql, /grant select \(id, nickname, memo, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at\)/);
+  assert.match(sql, /char_length\(nickname\) between 1 and 8/);
+  assert.doesNotMatch(sql, /char_length\(nickname\) between 1 and 10/);
   assert.doesNotMatch(sql, /grant[^;]*(insert|update|delete)[^;]*to[^;]*(anon|authenticated)/);
   assert.doesNotMatch(sql, /insert into public\.wishes/);
   assert.match(sql, /grant select \(sparkle_count\) on table public\.wishes to anon, authenticated/);

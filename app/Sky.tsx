@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { Share2, Users } from "lucide-react";
+import { Share2, Tag, Users } from "lucide-react";
 import { untilText } from "../lib/format";
 import { emptyDraft, parseDraft, type Draft, type Wish } from "../lib/wishes";
 import type { MineState } from "../lib/mine";
@@ -18,6 +18,7 @@ import { emptySky, SkyStore } from "../lib/store";
 import { visitorId } from "../lib/visitor";
 import Button from "./Button";
 import Countdown from "./Countdown";
+import NicknameLayer from "./NicknameLayer";
 import PeopleList from "./PeopleList";
 import RecentStar from "./RecentStar";
 import SuccessSheet from "./SuccessSheet";
@@ -40,6 +41,19 @@ type Layer =
   | { kind: "preview"; src: string };
 
 const nobody: MineState = { hung: false, deleted: false, editable: false, wish: null };
+const nameListeners = new Set<() => void>();
+
+function subscribeNames(notify: () => void) {
+  nameListeners.add(notify);
+  return () => { nameListeners.delete(notify); };
+}
+function namesSnapshot() {
+  return localStorage.getItem("wish-sky-nicknames") === "1";
+}
+function toggleNames() {
+  localStorage.setItem("wish-sky-nicknames", namesSnapshot() ? "0" : "1");
+  for (const listener of nameListeners) listener();
+}
 
 function number(value: number) {
   return value.toLocaleString("ko-KR");
@@ -76,6 +90,9 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const [peopleScroll, setPeopleScroll] = useState(0);
   const homeFocus = useRef<HTMLElement | null>(null);
   const [wishPoster, setWishPoster] = useState<Promise<File> | null>(null);
+  const [recentDismissed, setRecentDismissed] = useState<number | null>(null);
+  const namesOn = useSyncExternalStore(subscribeNames, namesSnapshot, () => false);
+  const projectStar = useCallback((id: number) => view.current?.project(id) ?? null, []);
 
   const { phase, count, showAt, testing, left, at, skip } = useShow(allowTest, sceneReady || flat);
   const showing = phase === "show";
@@ -221,7 +238,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   function edit(item: Wish) {
     setError("");
     setEditing(true);
-    setDraft({ nickname: item.nickname, memo: item.memo });
+    setDraft({ nickname: item.nickname, memo: item.memo, profile: item.profile });
     setStack(current => [...current, { kind: "write" }]);
   }
 
@@ -360,6 +377,11 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   }, [phase, mineReady, ready, step, mineId, items]);
 
   const toast = notice || (sky.offline && visible && configured && !fakeStore ? "하늘에 다시 연결하고 있어요." : "");
+  const recentVisible = Boolean(recent && recentDismissed !== recent.id && visible && !sheetOpen && step === "home");
+  const recentId = recent?.id;
+  const hideRecent = useCallback(() => {
+    if (recentId !== undefined) setRecentDismissed(recentId);
+  }, [recentId]);
 
   return (
     <main className={`app ${dawn ? "dawn" : ""} ${flat ? "flat" : ""}`} data-phase={phase} data-step={step}>
@@ -369,18 +391,22 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
 
       {mineId !== undefined && !flat &&
         <div ref={bubble} className="my-star" aria-hidden="true"><span>내 별</span></div>}
+      {visible && !sheetOpen && namesOn && !flat &&
+        <NicknameLayer items={items} project={projectStar} />}
 
       {visible && !sheetOpen &&
         <header className="top">
           <p className="brand">{site.name}</p>
           <div className="top-actions">
             <Button variant="text" onClick={() => { rememberFocus(); setStack([{ kind: "people" }]); }}><Users />남긴 사람들</Button>
+            <Button variant="text" className="name-toggle" aria-pressed={namesOn}
+              aria-label={namesOn ? "닉네임 끄기" : "닉네임 켜기"} onClick={toggleNames}><Tag />닉네임</Button>
             <Button variant="icon" aria-label="공유하기" onClick={() => { rememberFocus(); setStack([{ kind: "share" }]); }}><Share2 /></Button>
           </div>
         </header>}
 
-      {visible && !sheetOpen && step === "home" && recent &&
-        <RecentStar id={recent.id} nickname={recent.nickname} createdAt={recent.createdAt} open={open} />}
+      {recentVisible && recent &&
+        <RecentStar id={recent.id} nickname={recent.nickname} createdAt={recent.createdAt} open={open} hide={hideRecent} />}
 
       {counting &&
         <div className="last-ten">
