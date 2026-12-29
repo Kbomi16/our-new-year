@@ -1,11 +1,11 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, ConeGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh,
+  BackSide, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh,
   PlaneGeometry, Points, ShaderMaterial, SphereGeometry, type IUniform,
 } from "three";
 import { seeded } from "../../lib/random";
 import { noiseGlsl, raw, skyGlsl } from "./glsl";
 
-export type Shared = Record<"uTime" | "uDawn" | "uSun" | "uDim" | "uPixel" | "uCalm", IUniform<number>>;
+export type Shared = Record<"uTime" | "uDawn" | "uSun" | "uDim" | "uPixel" | "uCalm" | "uDetail" | "uStars", IUniform<number>>;
 
 const uniforms = (shared: Shared) => ({ ...shared });
 
@@ -22,33 +22,55 @@ function skyMaterial(shared: Shared) {
         gl_Position = clip.xyww;
       }`,
     fragmentShader: `
-      uniform float uTime, uDawn, uSun;
+      uniform float uDawn, uSun, uDetail;
       varying vec3 vDir;
       ${noiseGlsl}
       ${skyGlsl}
       void main() {
         vec3 d = normalize(vDir);
-        vec3 color = skyColor(d, uDawn, uSun, uTime);
-        // 넓은 그라데이션의 띠가 보이지 않게 아주 약한 잡음을 섞습니다.
-        color += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+        vec3 color = detailedSky(d, uDawn, uSun, uDetail);
+        color += (hash(gl_FragCoord.xy) - 0.5) * (1.5 / 255.0);
         gl_FragColor = vec4(color, 1.0);
       }`,
   });
 }
 
-/** 360도로 이어지는 산 능선입니다. 각도만으로 높이를 정해 이음새가 없습니다. */
-function ridge(radius: number, base: number, height: number, seed: number) {
-  const segments = 360;
+function ridgeHeight(a: number, seed: number, peak: number, forest: boolean) {
   const random = seeded(seed);
-  const phase = [random() * 6.28, random() * 6.28, random() * 6.28, random() * 6.28];
+  const peaks = [{ at: 0, left: 0.34, right: 0.42, height: 1 }];
+  const count = 8 + Math.floor(random() * 4);
+  for (let i = 0; i < count; i++) {
+    peaks.push({
+      at: random() * Math.PI * 2,
+      left: 0.16 + random() * 0.38,
+      right: 0.16 + random() * 0.38,
+      height: 0.42 + random() * 0.5,
+    });
+  }
+  let alt = peak * 0.26;
+  for (const item of peaks) {
+    let gap = a - item.at;
+    if (gap > Math.PI) gap -= Math.PI * 2;
+    if (gap < -Math.PI) gap += Math.PI * 2;
+    const width = gap < 0 ? item.left : item.right;
+    const t = Math.max(0, 1 - Math.abs(gap) / width);
+    alt = Math.max(alt, peak * item.height * Math.pow(t, 0.72));
+  }
+  alt += peak * 0.07 * Math.sin(a * 17 + seed) + peak * 0.04 * Math.sin(a * 31 + seed * 0.7) + peak * 0.02 * Math.sin(a * 53);
+  if (forest && a > 0.7 && a < 2.4) alt += 0.16 * Math.sin(a * 37.0) * Math.sin(a * 9.0);
+  return Math.max(0.35, alt);
+}
+
+/** 360도로 이어지는 산 능선입니다. 북쪽 주봉이 가장 높습니다. */
+function ridge(radius: number, peak: number, seed: number, segments: number, forest: boolean) {
   const positions: number[] = [];
   const index: number[] = [];
   for (let i = 0; i <= segments; i++) {
     const a = i / segments * Math.PI * 2;
-    const h = base + height * (0.5 + 0.28 * Math.sin(a * 3 + phase[0]) + 0.16 * Math.sin(a * 7 + phase[1])
-      + 0.09 * Math.sin(a * 13 + phase[2]) + 0.05 * Math.sin(a * 29 + phase[3]));
+    const alt = ridgeHeight(a, seed, peak, forest) * Math.PI / 180;
+    const h = 1.7 + Math.tan(alt) * radius;
     const x = Math.sin(a) * radius, z = -Math.cos(a) * radius;
-    positions.push(x, h, z, x, -6, z);
+    positions.push(x, h, z, x, -8, z);
     if (i < segments) {
       const k = i * 2;
       index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -57,35 +79,54 @@ function ridge(radius: number, base: number, height: number, seed: number) {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(index);
+  geometry.computeBoundingSphere();
   return geometry;
 }
 
-function mountainMaterial(shared: Shared, night: string, day: string, haze: number) {
+function mountainMaterial(shared: Shared, night: string, day: string, haze: number, mirror: boolean) {
   return new ShaderMaterial({
-    uniforms: { ...shared, uNight: { value: raw(night) }, uDay: { value: raw(day) }, uHaze: { value: haze } },
+    uniforms: {
+      ...shared,
+      uNight: { value: raw(night) },
+      uDay: { value: raw(day) },
+      uHaze: { value: haze },
+      uMirror: { value: mirror ? 1 : 0 },
+    },
     side: DoubleSide,
+    transparent: mirror,
+    depthWrite: !mirror,
     vertexShader: `
       varying float vY;
       varying vec3 vDir;
+      varying float vDepth;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vY = world.y;
+        vDepth = -world.z;
         vDir = world.xyz - cameraPosition;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
-      uniform float uDawn, uSun, uHaze, uDim;
+      uniform float uDawn, uSun, uHaze, uDim, uMirror;
       uniform vec3 uNight, uDay;
       varying float vY;
       varying vec3 vDir;
+      varying float vDepth;
       ${noiseGlsl}
       ${skyGlsl}
       void main() {
-        vec3 color = mix(uNight, uDay, uDawn);
-        // 먼 산일수록 하늘빛에 묻힙니다.
-        vec3 haze = skyColor(normalize(vec3(vDir.x, 0.02, vDir.z)), uDawn, uSun, 0.0);
-        color = mix(color, haze, uHaze);
-        gl_FragColor = vec4(color * uDim, 1.0);
+        float bright = brightDawn(uDawn);
+        vec3 color = mix(uNight, uDay, bright);
+        float valley = 1.0 - smoothstep(-2.0, 18.0, vY);
+        float haze = uHaze * mix(1.0, 1.35, bright) * mix(0.45, 1.15, valley);
+        vec3 fog = mix(vec3(0.255, 0.271, 0.412), vec3(0.922, 0.827, 0.827), bright);
+        color = mix(color, fog, clamp(haze, 0.0, 0.8));
+        float alpha = 1.0;
+        if (uMirror > 0.5) {
+          alpha = mix(0.42, 0.25, bright) * smoothstep(-90.0, -4.0, vY);
+          if (alpha < 0.01) discard;
+        }
+        gl_FragColor = vec4(color * uDim, alpha);
       }`,
   });
 }
@@ -109,107 +150,122 @@ function lakeMaterial(shared: Shared) {
         vec3 view = vWorld - cameraPosition;
         float dist = length(view.xz);
         vec3 d = normalize(view);
-        // 잔잔한 물결로 반사 방향을 흔듭니다.
-        float ripple = (fbm(vec2(vWorld.x * 0.35, vWorld.z * 0.9 + uTime * 0.08)) - 0.5) * 0.06 * (1.0 - uCalm * 0.6);
-        vec3 r = normalize(vec3(d.x + ripple, -d.y * 0.92, d.z));
-        vec3 reflected = skyColor(r, uDawn, uSun, uTime);
+        float ripple = (noise(vec2(vWorld.x * 0.08, vWorld.z * 0.16 + uTime * 0.04)) - 0.5) * 0.03 * (1.0 - uCalm);
+        float bright = brightDawn(uDawn);
+        float north = max(dot(normalize(vec3(d.x, 0.0, d.z + ripple)), vec3(0.0, 0.0, -1.0)), 0.0);
+        vec3 night = vec3(0.067, 0.090, 0.192);
+        vec3 farWater = mix(vec3(0.718, 0.651, 0.827), vec3(0.937, 0.761, 0.627), north * 0.82);
+        vec3 nearWater = mix(vec3(0.490, 0.451, 0.647), vec3(0.667, 0.537, 0.592), north);
+        float depth = smoothstep(0.0, 0.24, max(-d.y, 0.0));
+        vec3 day = mix(farWater, nearWater, depth);
+        vec3 color = mix(night, day, bright);
         vec3 s = sunDirection(uSun);
-        // 해돋이 때 햇빛이 호수에 길게 비칩니다.
-        float path = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), vec3(s.x, 0.0, s.z)), 0.0), 60.0);
-        float shimmer = 0.6 + 0.4 * noise(vec2(vWorld.x * 3.0, vWorld.z * 0.6 - uTime * 0.5));
-        reflected += vec3(1.0, 0.82, 0.55) * path * shimmer * uDawn * 0.9;
-        vec3 deep = mix(vec3(0.02, 0.03, 0.08), vec3(0.36, 0.3, 0.36), uDawn);
-        float fresnel = 0.35 + 0.65 * pow(1.0 - max(-d.y, 0.0), 3.0);
-        vec3 color = mix(deep, reflected, fresnel);
-        color = mix(color, skyColor(normalize(vec3(d.x, 0.0, d.z)), uDawn, uSun, uTime), smoothstep(120.0, 380.0, dist));
+        float side = abs(d.x - s.x * 0.15);
+        float path = exp(-pow(side / (0.035 + depth * 0.22), 2.0));
+        float wide = exp(-pow(side / (0.12 + depth * 0.65), 2.0));
+        float wave = 0.82 + 0.18 * noise(vec2(vWorld.x * 0.4, vWorld.z * 0.2 - uTime * 0.2 * (1.0 - uCalm)));
+        float shine = (path * 0.70 + wide * 0.30) * wave * smoothstep(0.0, 0.65, uSun) * mix(1.0, 0.60, depth);
+        color = mix(color, vec3(1.0, 0.969, 0.878), min(0.92, shine));
+        color = mix(color, baseSky(normalize(vec3(d.x, 0.02, d.z)), uDawn, uSun), smoothstep(180.0, 620.0, dist) * 0.35);
         gl_FragColor = vec4(color * uDim, 1.0);
       }`,
   });
 }
 
-function lights(shared: Shared, count: number) {
-  const random = seeded("lights");
+function fieldStars(shared: Shared, count: number) {
+  const random = seeded("field-stars");
+  const axis = [0.85, -0.42, -0.157];
+  const length = Math.hypot(...axis);
   const positions = new Float32Array(count * 3);
-  const seeds = new Float32Array(count);
+  const sizes = new Float32Array(count);
+  const brights = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const a = random() * Math.PI * 2, r = 34 + random() * 10;
-    positions.set([Math.sin(a) * r, 0.4 + random() * 1.2, -Math.cos(a) * r], i * 3);
-    seeds[i] = random();
+    let x = 0, y = 0, z = 0;
+    for (let tries = 0; tries < 8; tries++) {
+      const u = random() * 2 - 1, a = random() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+      x = Math.cos(a) * s; y = u; z = Math.sin(a) * s;
+      if (y < -0.02) continue;
+      const off = (x * axis[0] + y * axis[1] + z * axis[2]) / length;
+      if (random() < 0.42 + 0.5 * Math.exp(-off * off * 18)) break;
+    }
+    positions.set([x * 860, y * 860, z * 860], i * 3);
+    const big = random() > 0.92;
+    sizes[i] = big ? 1.9 + random() * 0.8 : 1.15 + random() * 0.55;
+    brights[i] = big ? 0.72 + random() * 0.24 : 0.34 + random() * 0.28;
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setAttribute("aSeed", new BufferAttribute(seeds, 1));
+  geometry.setAttribute("aSize", new BufferAttribute(sizes, 1));
+  geometry.setAttribute("aBright", new BufferAttribute(brights, 1));
   const material = new ShaderMaterial({
-    uniforms: uniforms(shared),
+    uniforms: { ...uniforms(shared), uCount: { value: count } },
     transparent: true,
     depthWrite: false,
+    depthTest: true,
     vertexShader: `
-      attribute float aSeed;
-      uniform float uPixel;
-      varying float vSeed;
+      attribute float aSize, aBright;
+      uniform float uPixel, uStars, uCount;
+      varying float vBright;
       void main() {
+        vBright = aBright;
         vec4 view = viewMatrix * modelMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * view;
-        gl_PointSize = 5.0 * uPixel * 40.0 / max(-view.z, 1.0);
-        vSeed = aSeed;
+        float keep = step(float(gl_VertexID), uCount * uStars);
+        gl_PointSize = aSize * uPixel * keep;
       }`,
     fragmentShader: `
-      uniform float uTime, uDawn, uDim;
-      varying float vSeed;
+      uniform float uDawn, uDim;
+      varying float vBright;
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
-        float a = pow(max(1.0 - r, 0.0), 2.0) * (0.7 + 0.3 * sin(uTime * 1.3 + vSeed * 20.0));
-        gl_FragColor = vec4(vec3(1.0, 0.78, 0.45) * uDim, a * (1.0 - uDawn * 0.7));
+        float a = pow(max(1.0 - r, 0.0), 1.6) * vBright;
+        float fade = 1.0 - smoothstep(0.19825, 0.62, uDawn);
+        gl_FragColor = vec4(vec3(0.86, 0.89, 0.96) * a * uDim, a * fade);
       }`,
   });
   const points = new Points(geometry, material);
   points.frustumCulled = false;
+  points.renderOrder = -9;
+  points.raycast = () => {};
   return points;
-}
-
-/** 가까운 산등성이의 작은 나무 실루엣입니다. */
-function trees(shared: Shared) {
-  const random = seeded("trees");
-  const group = new Group();
-  const material = new ShaderMaterial({
-    uniforms: uniforms(shared),
-    vertexShader: `
-      void main() { gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      uniform float uDawn, uDim;
-      void main() { gl_FragColor = vec4(mix(vec3(0.01, 0.015, 0.035), vec3(0.12, 0.1, 0.16), uDawn) * uDim, 1.0); }`,
-  });
-  const geometry = new ConeGeometry(0.55, 2.4, 7).translate(0, 1.2, 0);
-  const count = 70;
-  const instanced = new InstancedMesh(geometry, material, count);
-  const m = new Matrix4();
-  for (let i = 0; i < count; i++) {
-    const a = random() * Math.PI * 2, r = 54 + random() * 8, s = 0.55 + random() * 0.4;
-    m.makeScale(s * 0.7, s * (1.3 + random() * 0.6), s * 0.7).setPosition(Math.sin(a) * r, 0.15, -Math.cos(a) * r);
-    instanced.setMatrixAt(i, m);
-  }
-  instanced.frustumCulled = false;
-  group.add(instanced);
-  return group;
 }
 
 export function createBackdrop(shared: Shared, mobile: boolean) {
   const group = new Group();
+  const segments = mobile ? 720 : 960;
   const sky = new Mesh(new SphereGeometry(900, 32, 16), skyMaterial(shared));
   sky.frustumCulled = false;
   sky.renderOrder = -10;
   const lake = new Mesh(new PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), lakeMaterial(shared));
   lake.frustumCulled = false;
   lake.renderOrder = -5;
-  const far = new Mesh(ridge(420, 4, 26, 1), mountainMaterial(shared, "#0a0f2a", "#8d86ad", 0.45));
-  const mid = new Mesh(ridge(190, 1.5, 14, 2), mountainMaterial(shared, "#060919", "#5d5878", 0.22));
-  const near = new Mesh(ridge(70, -1, 7, 3), mountainMaterial(shared, "#03050f", "#2c2940", 0.08));
-  for (const mesh of [far, mid, near]) {
+  const layers = [
+    { radius: 720, peak: 5.6, seed: 11, night: "#3B436B", day: "#C8B6D4", haze: 0.28, forest: false },
+    { radius: 500, peak: 4.6, seed: 22, night: "#293052", day: "#AA9BC2", haze: 0.16, forest: false },
+    { radius: 300, peak: 3.6, seed: 33, night: "#19203D", day: "#897BA9", haze: 0.08, forest: false },
+    { radius: 120, peak: 2.4, seed: 44, night: "#0C1025", day: "#62577F", haze: 0.02, forest: true },
+  ];
+  const meshes: Mesh[] = [];
+  layers.forEach((layer, index) => {
+    const geometry = ridge(layer.radius, layer.peak, layer.seed, segments, layer.forest);
+    const mesh = new Mesh(geometry, mountainMaterial(shared, layer.night, layer.day, layer.haze, false));
     mesh.frustumCulled = false;
     mesh.renderOrder = -8;
-  }
-  group.add(sky, far, mid, lake, near, trees(shared), lights(shared, mobile ? 26 : 40));
-  return { group, sky, lake };
+    meshes.push(mesh);
+    group.add(mesh);
+    if (index < 3) {
+      const mirror = new Mesh(geometry, mountainMaterial(shared, layer.night, layer.day, layer.haze, true));
+      mirror.scale.y = -1;
+      mirror.frustumCulled = false;
+      mirror.renderOrder = -6;
+      mirror.userData.mirror = true;
+      meshes.push(mirror);
+      group.add(mirror);
+    }
+  });
+  const stars = fieldStars(shared, mobile ? 6500 : 9000);
+  group.add(sky, stars, lake);
+  return { group, sky, lake, stars, meshes };
 }
 
-export const nightColor = new Color("#05081a");
+export const nightColor = new Color("#070C20");

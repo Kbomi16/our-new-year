@@ -3,7 +3,7 @@ import {
   AdditiveBlending, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, Vector3, type Camera, type PerspectiveCamera,
 } from "three";
 import { sparkleLevel, sparkleScale } from "../../lib/engage";
-import { skyPoint, type Tint, type Wish } from "../../lib/wishes";
+import { displayPoint, displayStar, type Tint, type Wish } from "../../lib/wishes";
 import type { Shared } from "./backdrop";
 
 const dome = 600;
@@ -12,7 +12,7 @@ export const riseOthers = false;
 const tints: Record<Tint, [number, number, number]> = {
   white: [1, 1, 1],
   warm: [1, 0.9, 0.74],
-  blue: [0.78, 0.7, 1],
+  blue: [0.78, 0.86, 1],
 };
 const glowTint: [number, number, number] = [0.608, 0.522, 1];
 
@@ -25,7 +25,7 @@ function material(shared: Shared, mirror: boolean) {
     uniforms: { ...shared, uSpot: { value: -1 }, uFlash: { value: -1 }, uFlashStart: { value: -1 } },
     transparent: true,
     depthWrite: false,
-    depthTest: false,
+    depthTest: true,
     vertexShader: `
       attribute float aSize, aBright, aSeed, aBorn, aGlow, aRiseStart, aRiseDuration, aSparkle;
       uniform float uTime, uPixel, uSpot, uFlash, uFlashStart, uCalm;
@@ -79,7 +79,7 @@ function material(shared: Shared, mirror: boolean) {
         vSeed = aSeed;
         vGlow = max(aGlow, max(flash, spot));
         vSparkle = max(aSparkle, flash);
-        vFade = ${mirror ? "0.85" : "1.0"};
+        vFade = ${mirror ? "0.22" : "1.0"};
       }`,
     fragmentShader: `
       uniform float uTime, uDawn, uDim, uCalm;
@@ -89,15 +89,14 @@ function material(shared: Shared, mirror: boolean) {
       void main() {
         float r = length(vUv * 2.0 - 1.0);
         float twinkle = 1.0 - (0.28 - uCalm * 0.18) * (0.5 + 0.5 * sin(uTime * (1.2 + fract(vSeed) * 2.4) + vSeed * 50.0));
-        float core = smoothstep(0.42, 0.0, r);
-        float halo = pow(max(1.0 - r, 0.0), 2.2) * (0.55 + vSparkle * 0.7);
-        // 밝은 별에는 짧은 빛살을 더합니다.
-        float spike = (pow(max(1.0 - abs(vUv.x * 2.0 - 1.0) * 9.0, 0.0), 2.0) + pow(max(1.0 - abs(vUv.y * 2.0 - 1.0) * 9.0, 0.0), 2.0))
-          * max(1.0 - r, 0.0) * (0.35 + vSparkle * 0.55);
-        float light = min(1.0, core + halo + spike) * (0.35 + 0.65 * vBright) * twinkle * (1.0 + vGlow * 0.6);
-        // 해돋이 하늘에서도 반짝이 많은 별은 덜 흐려집니다.
-        light *= mix(1.0, 0.55 + vSparkle * 0.28, uDawn);
-        gl_FragColor = vec4(vTint * light * vFade * uDim, 1.0);
+        float core = smoothstep(0.28, 0.0, r);
+        float halo = pow(max(1.0 - r, 0.0), 3.4) * (0.28 + vSparkle * 0.35);
+        float ring = smoothstep(0.08, 0.0, abs(r - 0.62)) * step(0.45, vGlow);
+        float light = min(1.0, core + halo) * (0.35 + 0.65 * vBright) * twinkle;
+        light = max(light, ring * 0.85);
+        // 해돋이 하늘에서도 소원 별은 눌러 볼 수 있게 밝기를 남깁니다.
+        light *= mix(1.0, 0.70, uDawn);
+        gl_FragColor = vec4(mix(vTint, vec3(0.608, 0.522, 1.0), ring) * light * vFade * uDim, 1.0);
       }`,
     blending: AdditiveBlending,
   });
@@ -154,14 +153,15 @@ export class StarField {
   }
 
   private place(item: Item, live: boolean) {
-    if (!live || item.riseStart < 0 || item.riseDuration <= 0) return skyPoint(item.wish, dome);
+    const shown = displayStar(item.wish);
+    if (!live || item.riseStart < 0 || item.riseDuration <= 0) return displayPoint(item.wish, dome);
     const elapsed = this.shared.uTime.value - item.riseStart;
-    if (elapsed >= item.riseDuration) return skyPoint(item.wish, dome);
+    if (elapsed >= item.riseDuration) return displayPoint(item.wish, dome);
     const travel = Math.min(1, Math.max(0, elapsed / 1.5));
     const eased = easeInOutCubic(travel);
     const sway = Math.sin(elapsed * 6) * 0.35 * (1 - eased);
-    const altitude = 2 + (item.wish.altitude - 2) * eased;
-    return skyPoint({ ...item.wish, azimuth: item.wish.azimuth + sway, altitude }, dome);
+    const altitude = 2 + (shown.altitude - 2) * eased;
+    return displayPoint({ azimuth: shown.azimuth + sway, altitude }, dome);
   }
 
   position(id: number, out = new Vector3(), live = true) {
@@ -274,7 +274,7 @@ export class StarField {
   private write() {
     const matrix = new Matrix4();
     this.items.forEach((item, i) => {
-      const p = skyPoint(item.wish, dome);
+      const p = displayPoint(item.wish, dome);
       matrix.makeTranslation(p.x, p.y, p.z);
       const tint = tints[item.wish.tint] ?? tints.white;
       const count = item.wish.sparkleCount ?? 0;
@@ -304,32 +304,41 @@ export class StarField {
     }
   }
 
+  private facing = { x: 0, y: 0, z: 0, w: 1 };
+  private rising = false;
+
   update(dt: number, camera: Camera) {
     const ease = 1 - Math.exp(-dt * 6);
     let changed = false;
+    let rising = false;
     for (const item of this.items) {
       const target = item.wish.id === this.focus ? 1 : 0;
       if (Math.abs(item.glow - target) > 0.002) {
         item.glow += (target - item.glow) * ease;
         changed = true;
       }
+      if (item.riseStart >= 0 && this.shared.uTime.value - item.riseStart < item.riseDuration) rising = true;
       if (item.riseStart >= 0 && this.shared.uTime.value - item.riseStart >= item.riseDuration) {
         item.riseStart = -1;
         item.riseDuration = 0;
         changed = true;
       }
     }
-    // 사각형이 늘 카메라를 향하게 합니다.
     const q = camera.quaternion;
-    const matrix = new Matrix4();
-    this.items.forEach((item, i) => {
-      const p = skyPoint(item.wish, dome);
-      matrix.makeRotationFromQuaternion(q).setPosition(p.x, p.y, p.z);
-      this.mesh.setMatrixAt(i, matrix);
-      matrix.setPosition(p.x, -p.y, p.z);
-      this.mirror.setMatrixAt(i, matrix);
-    });
-    this.mesh.instanceMatrix.needsUpdate = this.mirror.instanceMatrix.needsUpdate = true;
+    const turned = Math.abs(q.x - this.facing.x) + Math.abs(q.y - this.facing.y) + Math.abs(q.z - this.facing.z) + Math.abs(q.w - this.facing.w) > 0.0004;
+    if (turned || rising || this.rising) {
+      const matrix = new Matrix4();
+      this.items.forEach((item, i) => {
+        const p = displayPoint(item.wish, dome);
+        matrix.makeRotationFromQuaternion(q).setPosition(p.x, p.y, p.z);
+        this.mesh.setMatrixAt(i, matrix);
+        matrix.setPosition(p.x, -p.y, p.z);
+        this.mirror.setMatrixAt(i, matrix);
+      });
+      this.mesh.instanceMatrix.needsUpdate = this.mirror.instanceMatrix.needsUpdate = true;
+      this.facing = { x: q.x, y: q.y, z: q.z, w: q.w };
+    }
+    this.rising = rising;
     if (this.flashIndex >= 0 && this.shared.uTime.value - this.flashStart >= 0.32) {
       this.flashIndex = -1;
       this.syncUniforms();

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { Share2, Tag, Users } from "lucide-react";
-import { untilText } from "../lib/format";
 import { emptyDraft, parseDraft, type Draft, type Wish } from "../lib/wishes";
 import type { MineState } from "../lib/mine";
 import { keywordFor } from "../lib/keywords";
@@ -93,6 +92,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const [recentDismissed, setRecentDismissed] = useState<number | null>(null);
   const namesOn = useSyncExternalStore(subscribeNames, namesSnapshot, () => false);
   const projectStar = useCallback((id: number) => view.current?.project(id) ?? null, []);
+  const sunScreen = useCallback(() => view.current?.sun() ?? null, []);
 
   const { phase, count, showAt, testing, left, at, skip } = useShow(allowTest, sceneReady || flat);
   const showing = phase === "show";
@@ -329,7 +329,6 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const visible = !showing && !counting;
   const stepName = showAt === null ? null : showStep(showAt);
   const recent = recentOther(items, mineId);
-  const soon = Boolean(left && left.days === 0 && left.hours === 0 && left.minutes * 60 + left.seconds <= 10 * 60);
   const share = {
     dawn,
     total,
@@ -344,7 +343,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     if (!ready || !sceneReady || !visible || sheetOpen || step !== "home" || !recent || flat) return;
     if (knownIds.current === null) {
       knownIds.current = new Set(items.map(item => item.id));
-      view.current?.spotlight(recent.id, !view.current.moved());
+      view.current?.spotlight(recent.id, false);
       window.clearTimeout(spotTimer.current);
       spotTimer.current = window.setTimeout(() => view.current?.spotlight(null, false), 3000);
       return;
@@ -392,7 +391,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
       {mineId !== undefined && !flat &&
         <div ref={bubble} className="my-star" aria-hidden="true"><span>내 별</span></div>}
       {visible && !sheetOpen && namesOn && !flat &&
-        <NicknameLayer items={items} project={projectStar} />}
+        <NicknameLayer items={items} project={projectStar} sun={sunScreen} mobile={typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches} />}
 
       {visible && !sheetOpen &&
         <header className="top">
@@ -435,14 +434,11 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
               {watchers !== null && watchers > 1 && <p className="watchers">지금 <b>{number(watchers)}</b>명이 같은 하늘을 보고 있어요</p>}
             </div>
             : <div className="headline">
-              <p>2027년 1월 1일 0시</p>
-              <h1>{soon ? "곧 새해예요. 여기서 같이 세어요" : <>12월 31일 밤 11시 50분<br />같이 세어요</>}</h1>
-              {left && <p className="sub">{untilText(left)}</p>}
-              <Countdown left={left} />
-              <p className="count-row">
-                <span>지금까지 별 <b>{total || ready ? number(total) : "…"}</b>개</span>
-              </p>
-              {watchers !== null && watchers > 1 && <p className="watchers">지금 <b>{number(watchers)}</b>명이 같은 하늘을 보고 있어요</p>}
+              <Countdown left={left} home />
+              <h1>12월 31일 밤 11시 50분, 새해를 같이 맞아요</h1>
+              {watchers !== null && watchers > 1
+                ? <p className="watchers">지금 <b>{number(watchers)}</b>명이 같은 하늘을 보고 있어요</p>
+                : <p className="watchers watchers-slot" aria-hidden="true">&nbsp;</p>}
             </div>}
           {!configured && !fakeStore && <p className="setup" role="status">하늘 연결 설정이 필요해요. 환경 변수를 채우면 별을 남길 수 있어요.</p>}
           {mine.deleted
@@ -456,7 +452,6 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
                 </div>
               </>
               : <Button variant="primary" onClick={mine.hung ? findMine : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</Button>}
-          {!dawn && !recent && <p className="hint">하늘을 밀어서 둘러보세요</p>}
         </div>}
 
       {visible && flat && step === "home" &&

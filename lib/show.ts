@@ -26,14 +26,26 @@ export function smooth(from: number, to: number, value: number) {
 export function stage(t: number) {
   return {
     /** 폭죽이 터지는 정도. 해가 떠오르면 잦아듭니다. */
-    fireworks: t < 0 ? 0 : 1 - smooth(6.5, 9.5, t),
+    fireworks: t < 0 ? 0 : 1 - smooth(5.5, 7.5, t),
     /** 밤하늘에서 해돋이 하늘로 바뀐 정도 */
-    dawn: smooth(5, 11.5, t),
+    dawn: smooth(4.5, 11.5, t),
     /** 산 너머로 해가 떠오른 정도 */
-    sun: smooth(5.4, 11.8, t),
+    sun: smooth(5.8, 11.8, t),
     /** 카메라가 해 쪽으로 돌아간 정도 */
     turn: smooth(5, 8.5, t),
   };
+}
+
+/** 6.5초 이후 하늘 전체가 밝은 아침으로 바뀐 비율입니다. */
+export function brightDawn(dawn: number) {
+  return smooth(0.19825, 0.7, dawn);
+}
+
+/** 해 방향의 높이입니다. sun은 0에서 1 사이입니다. */
+export function sunHeight(sun: number) {
+  if (sun <= 0.0377) return -0.13 + (0.225 - -0.13) * sun;
+  const u = (sun - 0.0377) / 0.9623;
+  return -0.1166335 + 0.3416335 * (u + 4 * u * u * (1 - u) * (1 - u));
 }
 
 /** 화면에 보여 줄 연출 단계입니다. */
