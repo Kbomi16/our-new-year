@@ -189,3 +189,27 @@ revoke all on function public.send_wish_sparkle(bigint, uuid, uuid) from public,
 grant execute on function public.send_wish_sparkle(bigint, uuid, uuid) to service_role;
 
 commit;
+
+-- 프로필 아이콘. 기존 wishes 테이블이 있는 상태에서 실행합니다.
+begin;
+
+alter table public.wishes
+  add column if not exists profile text not null default 'star';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'wishes_profile_check'
+      and conrelid = 'public.wishes'::regclass
+  ) then
+    alter table public.wishes
+      add constraint wishes_profile_check
+      check (profile in ('star', 'moon', 'comet', 'rabbit', 'cat', 'fox', 'cloud', 'heart'));
+  end if;
+end;
+$$;
+
+grant select (profile) on table public.wishes to anon, authenticated;
+
+commit;

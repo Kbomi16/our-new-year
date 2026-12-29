@@ -1,7 +1,9 @@
+import { defaultProfile, parseProfile, type Profile } from "./profiles.ts";
+
 export const tints = ["white", "warm", "blue"] as const;
 
 export type Tint = (typeof tints)[number];
-export type Draft = { nickname: string; memo: string };
+export type Draft = { nickname: string; memo: string; profile: Profile };
 export type Star = { azimuth: number; altitude: number; size: number; brightness: number; twinkleSeed: number; tint: Tint };
 export type Wish = Draft & Star & { id: number; createdAt: number; sparkleCount: number };
 export type WishPage = { items: Wish[]; total: number };
@@ -10,6 +12,7 @@ export type WishRow = {
   id: number;
   nickname: string;
   memo: string;
+  profile?: string | null;
   azimuth: number;
   altitude: number;
   size: number;
@@ -20,15 +23,16 @@ export type WishRow = {
   sparkle_count?: number | null;
 };
 
-export const publicColumns = "id, nickname, memo, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at, sparkle_count";
+export const publicColumns = "id, nickname, memo, profile, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at, sparkle_count";
 export const limits = { nickname: 10, memo: 80 };
-export const emptyDraft: Draft = { nickname: "", memo: "" };
+export const emptyDraft: Draft = { nickname: "", memo: "", profile: defaultProfile };
 
 export function toWish(row: WishRow): Wish {
   return {
     id: row.id,
     nickname: row.nickname,
     memo: row.memo,
+    profile: parseProfile(row.profile) ?? defaultProfile,
     azimuth: row.azimuth,
     altitude: row.altitude,
     size: row.size,
@@ -70,11 +74,16 @@ function clean(value: unknown, max: number) {
 /** 브라우저와 서버가 함께 쓰는 검증입니다. 통과하지 못하면 null을 돌려줍니다. */
 export function parseDraft(input: unknown): Draft | null {
   if (!input || typeof input !== "object") return null;
-  const { nickname, memo } = input as Record<string, unknown>;
+  const { nickname, memo, profile } = input as Record<string, unknown>;
   const name = clean(nickname, limits.nickname);
   const wish = clean(memo, limits.memo);
   if (!name || !wish || name.includes("\n")) return null;
-  return { nickname: name, memo: wish };
+  if (profile !== undefined && profile !== null && profile !== "") {
+    const picked = parseProfile(profile);
+    if (!picked) return null;
+    return { nickname: name, memo: wish, profile: picked };
+  }
+  return { nickname: name, memo: wish, profile: defaultProfile };
 }
 
 export function isUuid(value: unknown): value is string {

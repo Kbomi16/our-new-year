@@ -1,7 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { recentLabel } from "../lib/engage";
+import { useEffect, useSyncExternalStore } from "react";
+import { recentHoldMs, recentLabel } from "../lib/engage";
 
 let stamp = 0;
 
@@ -18,10 +18,14 @@ function currentTime() {
   return stamp;
 }
 
-export default function RecentStar({ id, nickname, createdAt, open }: {
-  id: number; nickname: string; createdAt: number; open: (id: number) => void;
+export default function RecentStar({ id, nickname, createdAt, open, hide }: {
+  id: number; nickname: string; createdAt: number; open: (id: number) => void; hide: () => void;
 }) {
   const now = useSyncExternalStore(subscribe, currentTime, () => createdAt);
+  useEffect(() => {
+    const timer = window.setTimeout(hide, recentHoldMs);
+    return () => window.clearTimeout(timer);
+  }, [id, hide]);
   return (
     <button className="recent" type="button" onClick={() => open(id)}>
       <span>{recentLabel(nickname, createdAt, now)}</span>

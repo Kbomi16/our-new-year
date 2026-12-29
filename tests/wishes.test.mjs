@@ -17,7 +17,7 @@ test("필수 입력과 길이만 통과하고 소원은 텍스트 그대로 둔�
     { nickname: "\u200b\u200b" }, { memo: "\u3164" }, { memo: "널\u0000" }, { memo: "\ud83c" },
   ]) assert.equal(parseDraft({ ...draft, ...invalid }), null, JSON.stringify(invalid));
   assert.equal(parseDraft(null), null);
-  assert.deepEqual(parseDraft({ ...draft, nickname: " 보미 ", id: 42 }), draft);
+  assert.deepEqual(parseDraft({ ...draft, nickname: " 보미 ", id: 42 }), { ...draft, profile: "star" });
 });
 
 test("글자 수는 유니코드 코드 포인트로 센다", () => {

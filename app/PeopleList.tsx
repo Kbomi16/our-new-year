@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { formatDay } from "../lib/format";
 import type { Wish } from "../lib/wishes";
+import Avatar from "./Avatar";
 import Button from "./Button";
 
 const step = 20;
@@ -23,7 +24,7 @@ export default function PeopleList({ items, mine, open, scroll }: {
         {items.slice(0, limit).map(item => (
           <li key={item.id}>
             <button type="button" onClick={() => open(item.id)}>
-              <span className="avatar" aria-hidden="true">{[...item.nickname][0]}</span>
+              <Avatar profile={item.profile} nickname={item.nickname} />
               <span>
                 <strong>{item.nickname} 님{item.id === mine && <em>내 별</em>}</strong>
                 <span className="people-memo">{item.memo}</span>

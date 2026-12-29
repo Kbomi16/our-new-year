@@ -1,3 +1,4 @@
+import { profiles } from "./profiles.ts";
 import { chooseStar } from "./stars.ts";
 import type { Wish } from "./wishes.ts";
 import type { SkySource } from "./store.ts";
@@ -11,6 +12,7 @@ export function fakeWishes(count: number): Wish[] {
       id,
       nickname: `가상 ${id}`,
       memo: "성능 확인용 가상 소원이에요. 저장되지 않아요.",
+      profile: profiles[id % profiles.length].id,
       createdAt: Date.parse("2026-12-28T00:00:00+09:00") + id * 1000,
       sparkleCount: 0,
       ...chooseStar(`fake-${id}`, id - 1, recent),

@@ -9,6 +9,25 @@ export function recentLabel(nickname: string, createdAt: number, now: number) {
     : `가장 최근에는 ${nickname} 님이 별을 띄웠어요`;
 }
 
+/** 최근 별 안내는 토스트처럼 이 시간 동안만 가운데에 보여 줍니다. */
+export const recentHoldMs = 3600;
+
+/** 화면에 보이는 별의 닉네임만 가까운 순으로 모읍니다. */
+export function nicknameMarks<T extends { id: number; nickname: string }>(
+  items: T[],
+  project: (id: number) => { x: number; y: number } | null,
+  limit = 36,
+) {
+  const marks: { id: number; nickname: string; x: number; y: number }[] = [];
+  for (const item of items) {
+    const point = project(item.id);
+    if (!point) continue;
+    marks.push({ id: item.id, nickname: item.nickname, x: point.x, y: point.y });
+    if (marks.length >= limit) break;
+  }
+  return marks;
+}
+
 /** 반짝 1개부터 차이가 보이게 하고, 크기는 최대 1.8배로 둡니다. */
 export function sparkleScale(count: number) {
   if (count <= 0) return 1;

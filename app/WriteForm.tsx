@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, type FormEvent } from "react";
+import { profiles } from "../lib/profiles";
 import { clipChars, countChars, limits, parseDraft, type Draft } from "../lib/wishes";
+import Avatar from "./Avatar";
 
 type Field = "nickname" | "memo";
 
@@ -57,6 +59,18 @@ export default function WriteForm({ draft, editing, saving, error, change, submi
       if (valid && !saving) submit(valid);
     }}>
       <p className="write-guide">{editing ? "고친 소원은 같은 별에 그대로 남아요" : "남긴 소원은 밤하늘에 별로 떠요"}</p>
+      <fieldset className="profiles" disabled={saving}>
+        <legend>프로필</legend>
+        <div className="profile-picks" role="radiogroup" aria-label="프로필">
+          {profiles.map(item => (
+            <button key={item.id} type="button" role="radio" aria-checked={draft.profile === item.id}
+              aria-label={item.label} className={draft.profile === item.id ? "on" : undefined}
+              onClick={() => change({ ...draft, profile: item.id })}>
+              <Avatar profile={item.id} />
+            </button>
+          ))}
+        </div>
+      </fieldset>
       {field("nickname", "닉네임", "닉네임을 적어 주세요")}
       {field("memo", "소원", "새해에는 어떤 일이 있으면 좋을까요?")}
       <p className="write-note">다른 사람이 내 별을 누르면 닉네임과 소원이 보여요</p>

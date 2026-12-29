@@ -6,7 +6,7 @@ import { fullPage, SkyStore } from "../lib/store.ts";
 function wish(id, memo = "소원") {
   return {
     id, nickname: `n${id}`, memo, createdAt: id,
-    azimuth: 10, altitude: 30, size: 1, brightness: 0.7, twinkleSeed: id, tint: "white", sparkleCount: 0,
+    azimuth: 10, altitude: 30, size: 1, brightness: 0.7, twinkleSeed: id, tint: "white", sparkleCount: 0, profile: "star",
   };
 }
 
@@ -99,6 +99,14 @@ test("연결이 끊기면 알리고 다시 이어지면 되돌린다", async () 
 
 test("성능 확인용 별은 id가 겹치지 않는다", () => {
   assert.equal(new Set(fakeWishes(300).map(item => item.id)).size, 300);
+});
+
+test("프로필만 바뀌어도 화면 데이터가 갱신된다", async () => {
+  const { store, rows } = setup(2);
+  await store.full();
+  rows.set(2, { ...wish(2), profile: "moon" });
+  await store.refresh([2]);
+  assert.equal(store.get().items.find(item => item.id === 2).profile, "moon");
 });
 
 test("반짝 개수만 바뀌어도 화면 데이터가 갱신되고 늦게 온 작은 수는 덮지 않는다", async () => {
