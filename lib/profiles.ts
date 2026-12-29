@@ -2,9 +2,9 @@ export const profiles = [
   { id: "star", label: "별" },
   { id: "moon", label: "달" },
   { id: "comet", label: "별똥별" },
-  { id: "rabbit", label: "달토끼" },
-  { id: "cat", label: "고양이" },
-  { id: "fox", label: "여우" },
+  { id: "sheep", label: "양" },
+  { id: "tteokguk", label: "떡국" },
+  { id: "pouch", label: "복주머니" },
   { id: "cloud", label: "구름" },
   { id: "heart", label: "하트" },
 ] as const;

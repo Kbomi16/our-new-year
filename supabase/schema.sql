@@ -205,11 +205,30 @@ begin
   ) then
     alter table public.wishes
       add constraint wishes_profile_check
-      check (profile in ('star', 'moon', 'comet', 'rabbit', 'cat', 'fox', 'cloud', 'heart'));
+      check (profile in ('star', 'moon', 'comet', 'sheep', 'tteokguk', 'pouch', 'cloud', 'heart'));
   end if;
 end;
 $$;
 
 grant select (profile) on table public.wishes to anon, authenticated;
+
+commit;
+
+-- 고양이, 여우를 빼고 떡국, 복주머니를 넣습니다. 이미 프로필 SQL을 실행한 프로젝트에서 실행합니다.
+begin;
+
+update public.wishes
+set profile = 'star'
+where profile in ('cat', 'fox');
+
+update public.wishes
+set profile = 'sheep'
+where profile = 'rabbit';
+
+alter table public.wishes drop constraint if exists wishes_profile_check;
+
+alter table public.wishes
+  add constraint wishes_profile_check
+  check (profile in ('star', 'moon', 'comet', 'sheep', 'tteokguk', 'pouch', 'cloud', 'heart'));
 
 commit;
