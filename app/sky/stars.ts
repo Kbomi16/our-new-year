@@ -64,19 +64,23 @@ function material(shared: Shared, mirror: boolean) {
         float flash = 0.0;
         if (uCalm < 0.5 && uFlash >= 0.0 && abs(float(gl_InstanceID) - uFlash) < 0.1) {
           float lived = uTime - uFlashStart;
-          if (lived >= 0.0 && lived < 0.8) flash = sin(lived / 0.8 * 3.14159265);
+          if (lived >= 0.0 && lived < 1.2) {
+            float beat = sin(lived / 1.2 * 3.14159265);
+            float again = lived > 0.38 ? sin((lived - 0.38) / 0.82 * 3.14159265) : 0.0;
+            flash = max(beat, again * 0.8);
+          }
         }
         float spot = (uSpot >= 0.0 && abs(float(gl_InstanceID) - uSpot) < 0.1) ? 1.0 : 0.0;
-        float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55) * (1.0 + flash * 0.7) * (1.0 + spot * 0.35);
-        size = min(size, 4.2);
+        float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55) * (1.0 + flash * 1.45) * (1.0 + spot * 0.35);
+        size = min(size, flash > 0.0 ? 6.8 : 4.2);
         ${mirror ? "// 호수에 비친 별은 수면 아래로 뒤집어 그립니다.\n        center.y = -center.y;\n        view = viewMatrix * vec4(center, 1.0);" : ""}
         view.xy += position.xy * size * ${mirror ? "vec2(7.0, 16.0)" : "9.0"};
         gl_Position = projectionMatrix * view;
         vTint = mix(instanceColor, vec3(${glowTint.join(", ")}), aGlow);
-        vBright = min(1.0, aBright * born * (1.0 + pulse * 0.45) * (1.0 + flash * 0.5) * (1.0 + spot * 0.4));
+        vBright = min(1.0, aBright * born * (1.0 + pulse * 0.45) * (1.0 + flash * 0.85) * (1.0 + spot * 0.4));
         vSeed = aSeed;
         vGlow = max(aGlow, max(flash, spot));
-        vSparkle = aSparkle;
+        vSparkle = max(aSparkle, flash);
         vFade = ${mirror ? "0.85" : "1.0"};
       }`,
     fragmentShader: `
@@ -328,7 +332,7 @@ export class StarField {
       this.mirror.setMatrixAt(i, matrix);
     });
     this.mesh.instanceMatrix.needsUpdate = this.mirror.instanceMatrix.needsUpdate = true;
-    if (this.flashIndex >= 0 && this.shared.uTime.value - this.flashStart >= 0.8) {
+    if (this.flashIndex >= 0 && this.shared.uTime.value - this.flashStart >= 1.2) {
       this.flashIndex = -1;
       this.syncUniforms();
     }
