@@ -9,8 +9,8 @@ function aborted(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-export default function KeywordCard({ wishId, save }: {
-  wishId: number; save: (file?: File) => Promise<void>;
+export default function KeywordCard({ wishId, save, title = "2027년 이 별의 키워드" }: {
+  wishId: number; save: (file?: File) => Promise<void>; title?: string;
 }) {
   const keyword = keywordFor(wishId);
   const [file, setFile] = useState<File>();
@@ -45,7 +45,7 @@ export default function KeywordCard({ wishId, save }: {
 
   return (
     <div className="keyword">
-      <p>2027년 이 별의 키워드</p>
+      <p>{title}</p>
       <strong>{keyword.word}</strong>
       <span>{keyword.line}</span>
       <div className="pair">

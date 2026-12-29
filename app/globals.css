@@ -243,7 +243,58 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .keyword strong { display: block; margin-top: 6px; font-size: 28px; letter-spacing: -0.5px; }
 .keyword span { display: block; margin-top: 8px; font-size: 15px; line-height: 1.5; color: #d1d6db; }
 .keyword .pair { margin-top: 14px; }
-.watchers { margin-top: 10px; font-size: 14px; color: rgb(242 244 246 / 0.72); }
+.watchers { margin-top: 10px; font-size: 18px; font-weight: 700; color: #f7f8fa; }
+.watchers b { color: var(--accent-focus); }
+.recent {
+  position: absolute;
+  z-index: 2;
+  top: calc(max(18px, env(safe-area-inset-top)) + 48px);
+  left: var(--side);
+  right: var(--side);
+  max-width: 420px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #fff;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 600;
+}
+.recent span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 15px; color: rgb(242 244 246 / 0.8); }
+.count-row b { color: #fff; font-weight: 700; }
+.join {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.success-note { margin: 8px 0 12px; font-size: 14px; color: var(--sub); }
+.wish-poster { display: block; width: auto; max-width: 100%; max-height: 280px; margin: 12px auto; border-radius: 16px; }
+.wish-poster.wait { width: 158px; height: 280px; background: #070b1c; }
+.share-choices { margin: 8px 0 14px; }
+.share-choices > p:first-child { font-size: 13px; color: var(--sub); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chips button {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.chips button.on { background: var(--accent); }
 
 .people { margin: 14px 0 0; padding: 0; list-style: none; }
 .people button { display: flex; gap: 12px; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; }

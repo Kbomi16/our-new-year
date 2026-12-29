@@ -12,6 +12,9 @@ export type SkyHandle = {
   project: (id: number) => { x: number; y: number } | null;
   rise: (id: number) => void;
   face: (id: number) => void;
+  spotlight: (id: number | null, turn: boolean) => void;
+  flash: (id: number) => void;
+  moved: () => boolean;
 };
 
 export type SkyProps = {
@@ -56,6 +59,9 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
     project: id => world.project(id, camera, size.width, size.height),
     rise: id => world.rise(id),
     face: id => world.face(id),
+    spotlight: (id, turn) => world.spotlight(id, turn),
+    flash: id => world.flash(id),
+    moved: () => world.moved,
   }), [world, gl, scene, camera, size]);
 
   useEffect(() => {
@@ -84,7 +90,10 @@ function World({ items, ready, focus, locked, frame, onOpen, onReady, quality, h
       if (!previous) return;
       const dx = event.clientX - previous.x, dy = event.clientY - previous.y;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > tapSlop) start.moved = true;
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > tapSlop) {
+        start.moved = true;
+        world.markMoved();
+      }
       if (locked) return;
       if (pointers.size === 1 && start?.moved) {
         // 민 방향으로 하늘이 따라오도록 고개를 돌립니다.

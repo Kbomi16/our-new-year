@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { loadSparkleStatus, sendSparkle, SkyError } from "../lib/sky";
 import { visitorId } from "../lib/visitor";
 
-export default function SparkleButton({ wishId, count, mine, enabled, onCount, notify }: {
+export default function SparkleButton({ wishId, count, mine, enabled, onCount, onSent, notify }: {
   wishId: number; count: number; mine: boolean; enabled: boolean;
-  onCount: (count: number) => void; notify: (message: string) => void;
+  onCount: (count: number) => void; onSent: (id: number) => void; notify: (message: string) => void;
 }) {
   const [sent, setSent] = useState(false);
   const [checking, setChecking] = useState(!mine && enabled);
@@ -30,6 +30,7 @@ export default function SparkleButton({ wishId, count, mine, enabled, onCount, n
       const result = await sendSparkle(wishId, visitorId());
       onCount(result.sparkleCount);
       setSent(true);
+      if (!result.already) onSent(wishId);
     } catch (reason) {
       notify(reason instanceof SkyError ? reason.message : "반짝을 보내지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {

@@ -34,6 +34,8 @@ export class SkyScene {
   private playing = false;
   private focus: number | null = null;
   private facing: number | null = null;
+  private aiming: number | null = null;
+  moved = false;
   /** 바라보는 방향입니다. yaw는 방위각, pitch는 올려다보는 각도입니다. */
   yaw = 0;
   tilt = pitch.start;
@@ -59,6 +61,7 @@ export class SkyScene {
   sync(items: Wish[], animate: boolean) {
     this.field.sync(items, animate);
     this.look();
+    this.aim();
   }
 
   rise(id: number) {
@@ -89,6 +92,36 @@ export class SkyScene {
     this.idle = 0;
     this.spin.yaw = this.spin.tilt = 0;
     if (!this.playing) this.goal = null;
+  }
+
+  markMoved() {
+    this.moved = true;
+    this.touch();
+  }
+
+  spotlight(id: number | null, turn: boolean) {
+    this.field.spotlight(id);
+    if (id === null || !turn || this.moved || this.calm) {
+      this.aiming = null;
+      return;
+    }
+    this.aiming = id;
+    this.aim();
+  }
+
+  flash(id: number) {
+    if (this.calm) return;
+    this.field.flash(id);
+  }
+
+  private aim() {
+    if (this.aiming === null) return;
+    const at = this.field.position(this.aiming, new Vector3(), false);
+    if (!at) return;
+    const yaw = Math.atan2(at.x, -at.z);
+    const tilt = Math.asin(MathUtils.clamp(at.y / at.length(), -1, 1));
+    this.goal = { yaw: this.yaw + shortWay(this.yaw, yaw), tilt: MathUtils.clamp(tilt, pitch.min, pitch.max), fov: 62 };
+    this.aiming = null;
   }
 
   /** 손을 뗀 뒤에도 관성으로 조금 더 돌게 합니다. */
