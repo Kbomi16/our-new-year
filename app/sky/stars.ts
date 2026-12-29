@@ -6,11 +6,18 @@ import { skyPoint, type Tint, type Wish } from "../../lib/wishes";
 import type { Shared } from "./backdrop";
 
 const dome = 600;
+/** 다른 사람의 새 별도 짧게 떠오르게 하려면 true로 바꿉니다. 한 번에 12개를 넘으면 적용하지 않습니다. */
+export const riseOthers = false;
 const tints: Record<Tint, [number, number, number]> = {
   white: [1, 1, 1],
   warm: [1, 0.9, 0.74],
-  blue: [0.74, 0.84, 1],
+  blue: [0.78, 0.7, 1],
 };
+const glowTint: [number, number, number] = [0.608, 0.522, 1];
+
+function easeInOutCubic(t: number) {
+  return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
+}
 
 function material(shared: Shared, mirror: boolean) {
   return new ShaderMaterial({
@@ -19,23 +26,46 @@ function material(shared: Shared, mirror: boolean) {
     depthWrite: false,
     depthTest: false,
     vertexShader: `
-      attribute float aSize, aBright, aSeed, aBorn, aGlow;
+      attribute float aSize, aBright, aSeed, aBorn, aGlow, aRiseStart, aRiseDuration;
       uniform float uTime, uPixel;
       varying vec3 vTint;
       varying float vBright, vSeed, vGlow, vFade;
       varying vec2 vUv;
+      float easeInOutCubic(float t) {
+        return t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0;
+      }
+      vec3 skyAt(float azimuth, float altitude) {
+        float a = radians(azimuth);
+        float h = radians(altitude);
+        return vec3(cos(h) * sin(a), sin(h), -cos(h) * cos(a)) * 600.0;
+      }
       void main() {
         vUv = uv;
         vec3 center = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float born = aBorn < 0.0 ? 1.0 : smoothstep(0.0, 1.6, uTime - aBorn);
+        float pulse = 0.0;
+        // 떠오르는 별은 지평선 근처에서 자기 자리로 올라갑니다. 호수 반사는 이 위치의 y만 뒤집습니다.
+        if (aRiseStart >= 0.0 && aRiseDuration > 0.0) {
+          born = 1.0;
+          float elapsed = uTime - aRiseStart;
+          float travel = clamp(elapsed / 1.5, 0.0, 1.0);
+          float eased = easeInOutCubic(travel);
+          float sway = sin(elapsed * 6.0) * 0.35 * (1.0 - eased);
+          float azimuth = degrees(atan(center.x, -center.z));
+          float altitude = degrees(asin(clamp(center.y / 600.0, -1.0, 1.0)));
+          center = normalize(skyAt(azimuth + sway, mix(2.0, altitude, eased))) * 600.0;
+          if (elapsed > 1.5 && elapsed < aRiseDuration) {
+            pulse = sin((elapsed - 1.5) / max(0.001, aRiseDuration - 1.5) * 3.14159265);
+          }
+        }
         vec4 view = viewMatrix * vec4(center, 1.0);
         // 새로 뜬 별은 작게 시작해 은은하게 밝아집니다.
-        float born = aBorn < 0.0 ? 1.0 : smoothstep(0.0, 1.6, uTime - aBorn);
-        float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born);
+        float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55);
         ${mirror ? "// 호수에 비친 별은 수면 아래로 뒤집어 그립니다.\n        center.y = -center.y;\n        view = viewMatrix * vec4(center, 1.0);" : ""}
         view.xy += position.xy * size * ${mirror ? "vec2(7.0, 16.0)" : "9.0"};
         gl_Position = projectionMatrix * view;
-        vTint = instanceColor;
-        vBright = aBright * born;
+        vTint = mix(instanceColor, vec3(${glowTint.join(", ")}), aGlow);
+        vBright = min(1.0, aBright * born * (1.0 + pulse * 0.45));
         vSeed = aSeed;
         vGlow = aGlow;
         vFade = ${mirror ? "0.85" : "1.0"};
@@ -62,7 +92,10 @@ function material(shared: Shared, mirror: boolean) {
   });
 }
 
-type Item = { wish: Wish; born: number; glow: number; index: number };
+type Item = {
+  wish: Wish; born: number; glow: number; index: number;
+  riseStart: number; riseDuration: number; risen: boolean;
+};
 
 export class StarField {
   readonly group = new Group();
@@ -74,6 +107,7 @@ export class StarField {
   private capacity = 256;
   private focus: number | null = null;
   private shared: Shared;
+  private pending = new Map<number, number>();
 
   constructor(shared: Shared) {
     this.shared = shared;
@@ -87,7 +121,7 @@ export class StarField {
 
   private make(mat: ShaderMaterial) {
     const geometry = new PlaneGeometry(1, 1);
-    for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow"]) {
+    for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow", "aRiseStart", "aRiseDuration"]) {
       geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(this.capacity), 1).setUsage(DynamicDrawUsage));
     }
     const mesh = new InstancedMesh(geometry, mat, this.capacity);
@@ -102,15 +136,42 @@ export class StarField {
     return this.items.length;
   }
 
-  position(id: number, out = new Vector3()) {
+  private place(item: Item, live: boolean) {
+    if (!live || item.riseStart < 0 || item.riseDuration <= 0) return skyPoint(item.wish, dome);
+    const elapsed = this.shared.uTime.value - item.riseStart;
+    if (elapsed >= item.riseDuration) return skyPoint(item.wish, dome);
+    const travel = Math.min(1, Math.max(0, elapsed / 1.5));
+    const eased = easeInOutCubic(travel);
+    const sway = Math.sin(elapsed * 6) * 0.35 * (1 - eased);
+    const altitude = 2 + (item.wish.altitude - 2) * eased;
+    return skyPoint({ ...item.wish, azimuth: item.wish.azimuth + sway, altitude }, dome);
+  }
+
+  position(id: number, out = new Vector3(), live = true) {
     const item = this.byId.get(id);
     if (!item) return null;
-    const p = skyPoint(item.wish, dome);
+    const p = this.place(item, live);
     return out.set(p.x, p.y, p.z);
   }
 
   setFocus(id: number | null) {
     this.focus = id;
+  }
+
+  /** 같은 별은 한 번만 떠오릅니다. 아직 없으면 다음 sync에서 시작합니다. */
+  rise(id: number, duration = 1.8) {
+    const item = this.byId.get(id);
+    if (!item) {
+      if (!this.pending.has(id)) this.pending.set(id, duration);
+      return;
+    }
+    if (item.risen) return;
+    item.risen = true;
+    item.riseStart = this.shared.uTime.value;
+    item.riseDuration = duration;
+    item.born = -1;
+    this.pending.delete(id);
+    this.write();
   }
 
   /** 소원 하나를 별 하나로 맞춥니다. animate가 false면 처음부터 밝게 보여 줍니다. */
@@ -119,7 +180,12 @@ export class StarField {
     for (const id of this.byId.keys()) if (!alive.has(id)) this.byId.delete(id);
     const fresh = wishes.filter(wish => !this.byId.has(wish.id));
     const appear = animate && fresh.length <= 12;
-    for (const wish of fresh) this.byId.set(wish.id, { wish, born: appear ? this.shared.uTime.value : -1, glow: 0, index: 0 });
+    for (const wish of fresh) {
+      this.byId.set(wish.id, {
+        wish, born: appear ? this.shared.uTime.value : -1, glow: 0, index: 0,
+        riseStart: -1, riseDuration: 0, risen: false,
+      });
+    }
     this.items = wishes.map((wish, index) => {
       const item = this.byId.get(wish.id)!;
       item.wish = wish;
@@ -127,6 +193,12 @@ export class StarField {
       return item;
     });
     if (this.items.length > this.capacity) this.grow(Math.ceil(this.items.length * 1.5));
+    if (riseOthers && appear) {
+      for (const wish of fresh) this.rise(wish.id, 0.8);
+    }
+    for (const [id, duration] of this.pending) {
+      if (this.byId.has(id)) this.rise(id, duration);
+    }
     this.write();
   }
 
@@ -153,21 +225,28 @@ export class StarField {
       const p = skyPoint(item.wish, dome);
       matrix.makeTranslation(p.x, p.y, p.z);
       const tint = tints[item.wish.tint] ?? tints.white;
+      const level = Math.min(item.wish.sparkleCount ?? 0, 20) / 20;
+      const size = item.wish.size * (1 + 0.35 * level);
+      const bright = Math.min(1, item.wish.brightness + (1 - item.wish.brightness) * level);
       for (const mesh of [this.mesh, this.mirror]) {
         mesh.setMatrixAt(i, matrix);
         mesh.instanceColor!.setXYZ(i, ...tint);
         const g = mesh.geometry.attributes as Record<string, BufferAttribute>;
-        g.aSize.setX(i, item.wish.size);
-        g.aBright.setX(i, item.wish.brightness);
+        g.aSize.setX(i, size);
+        g.aBright.setX(i, bright);
         g.aSeed.setX(i, (item.wish.twinkleSeed % 1000) / 1000);
         g.aBorn.setX(i, item.born);
         g.aGlow.setX(i, item.glow);
+        g.aRiseStart.setX(i, item.riseStart);
+        g.aRiseDuration.setX(i, item.riseDuration);
       }
     });
     for (const mesh of [this.mesh, this.mirror]) {
       mesh.count = this.items.length;
       mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
-      for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow"]) mesh.geometry.attributes[name].needsUpdate = true;
+      for (const name of ["aSize", "aBright", "aSeed", "aBorn", "aGlow", "aRiseStart", "aRiseDuration"]) {
+        mesh.geometry.attributes[name].needsUpdate = true;
+      }
     }
   }
 
@@ -178,6 +257,11 @@ export class StarField {
       const target = item.wish.id === this.focus ? 1 : 0;
       if (Math.abs(item.glow - target) > 0.002) {
         item.glow += (target - item.glow) * ease;
+        changed = true;
+      }
+      if (item.riseStart >= 0 && this.shared.uTime.value - item.riseStart >= item.riseDuration) {
+        item.riseStart = -1;
+        item.riseDuration = 0;
         changed = true;
       }
     }
@@ -201,7 +285,7 @@ export class StarField {
     let best: number | null = null;
     let nearest = 26;
     for (const item of this.items) {
-      const p = skyPoint(item.wish, dome);
+      const p = this.place(item, true);
       point.set(p.x, p.y, p.z).project(camera);
       if (point.z > 1) continue;
       const gap = Math.hypot((point.x * 0.5 + 0.5) * width - x, (0.5 - point.y * 0.5) * height - y);

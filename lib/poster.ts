@@ -60,6 +60,37 @@ export async function makePoster(shot: HTMLCanvasElement | null, { dawn, total, 
   return new File([blob], dawn ? "wish-sky-2027.png" : "wish-sky.png", { type: "image/png" });
 }
 
+/** 해돋이 배경에 키워드만 그립니다. 다른 사람의 닉네임과 소원은 넣지 않습니다. */
+export async function makeKeywordPoster(keyword: string, line: string, host: string) {
+  const canvas = plainSky(true);
+  const context = canvas.getContext("2d")!;
+  const { width, height } = posterSize;
+  await Promise.all(["700 96px", "600 40px", "500 36px"].map(font =>
+    document.fonts.load(`${font} 'Pretendard Variable'`, `${site.name}2027${keyword}${line}${host}`))).catch(() => {});
+
+  context.fillStyle = "#fff";
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.font = `600 40px ${family}`;
+  context.fillText(site.name, 80, 170);
+  context.font = `600 36px ${family}`;
+  context.globalAlpha = 0.8;
+  context.fillText("2027", 80, 980);
+  context.globalAlpha = 1;
+  context.font = `700 96px ${family}`;
+  context.fillText(keyword, 80, 1100, width - 160);
+  context.font = `500 40px ${family}`;
+  context.fillText(line, 80, 1180, width - 160);
+  context.font = `500 34px ${family}`;
+  context.globalAlpha = 0.75;
+  context.fillText(host, 80, height - 170, width - 160);
+  context.globalAlpha = 1;
+
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("poster");
+  return new File([blob], "wish-sky-2027-keyword.png", { type: "image/png" });
+}
+
 export function download(file: File) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");

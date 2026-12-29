@@ -3,7 +3,7 @@ export const tints = ["white", "warm", "blue"] as const;
 export type Tint = (typeof tints)[number];
 export type Draft = { nickname: string; memo: string };
 export type Star = { azimuth: number; altitude: number; size: number; brightness: number; twinkleSeed: number; tint: Tint };
-export type Wish = Draft & Star & { id: number; createdAt: number };
+export type Wish = Draft & Star & { id: number; createdAt: number; sparkleCount: number };
 export type WishPage = { items: Wish[]; total: number };
 
 export type WishRow = {
@@ -17,9 +17,10 @@ export type WishRow = {
   twinkle_seed: number;
   tint: Tint;
   created_at: string;
+  sparkle_count?: number | null;
 };
 
-export const publicColumns = "id, nickname, memo, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at";
+export const publicColumns = "id, nickname, memo, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at, sparkle_count";
 export const limits = { nickname: 10, memo: 80 };
 export const emptyDraft: Draft = { nickname: "", memo: "" };
 
@@ -35,6 +36,7 @@ export function toWish(row: WishRow): Wish {
     twinkleSeed: row.twinkle_seed,
     tint: row.tint,
     createdAt: Date.parse(row.created_at),
+    sparkleCount: row.sparkle_count ?? 0,
   };
 }
 

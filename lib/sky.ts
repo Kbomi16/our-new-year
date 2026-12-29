@@ -109,3 +109,11 @@ export async function addWish(draft: Draft, visitor: string) {
 export async function updateWish(draft: Draft) {
   return (await send("/api/wishes", "PATCH", draft) as { wish: Wish }).wish;
 }
+
+export async function sendSparkle(wishId: number, visitor: string) {
+  return await send("/api/wishes/sparkles", "POST", { wishId, visitor }) as { sparkleCount: number; already?: boolean };
+}
+
+export async function loadSparkleStatus(wishId: number, visitor: string) {
+  return await send("/api/wishes/sparkles/status", "POST", { wishId, visitor }) as { sent: boolean };
+}

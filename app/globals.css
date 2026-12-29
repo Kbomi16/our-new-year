@@ -1,7 +1,10 @@
 @import "tailwindcss";
 
 :root {
-  --blue: #3182f6;
+  --accent: #7050EE;
+  --accent-pressed: #5B3ED0;
+  --accent-focus: #9B85FF;
+  --accent-disabled: #2e2752;
   --sheet: #17171c;
   --field: #26262e;
   --text: #f2f4f6;
@@ -100,8 +103,9 @@ h1, h2, p { margin: 0; }
   font-size: 17px;
   font-weight: 700;
 }
-.primary { background: var(--blue); color: #fff; }
-.primary:disabled { background: #2a3a55; color: rgb(255 255 255 / 0.45); }
+.primary { background: var(--accent); color: #fff; }
+.primary:disabled { background: var(--accent-disabled); color: rgb(255 255 255 / 0.45); }
+.primary:active:not(:disabled) { background: var(--accent-pressed); }
 .primary:active, .secondary:active { transform: scale(0.985); }
 .secondary { background: rgb(255 255 255 / 0.12); color: #fff; font-weight: 600; }
 .secondary.wide { margin-top: 8px; }
@@ -145,8 +149,8 @@ h1, h2, p { margin: 0; }
   translate: -50% 0;
   padding: 4px 9px;
   border-radius: 8px;
-  background: #fff;
-  color: #191f28;
+  background: var(--accent);
+  color: #fff;
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -210,7 +214,8 @@ h1, h2, p { margin: 0; }
 .input small { position: absolute; right: 14px; bottom: 12px; font-size: 13px; color: var(--sub); }
 .input input + small { bottom: auto; top: 50%; translate: 0 -50%; }
 .input small.over, .error { color: #f66570; }
-.input:focus-within input, .input:focus-within textarea { box-shadow: inset 0 0 0 2px var(--blue); }
+.input:focus-within input, .input:focus-within textarea { box-shadow: inset 0 0 0 2px var(--accent-focus); }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-focus); outline-offset: 2px; }
 .write-note { margin: 14px 0 20px; font-size: 14px; color: var(--sub); }
 .error { margin-bottom: 10px; font-size: 14px; }
 
@@ -230,12 +235,21 @@ h1, h2, p { margin: 0; }
 .wish-head strong { font-size: 16px; }
 .wish-head time, .people time { font-size: 13px; color: var(--sub); }
 .wish-memo { margin: 20px 0 24px; font-size: 22px; font-weight: 600; line-height: 1.45; letter-spacing: -0.4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sparkle { margin: 0 0 16px; }
+.sparkle p { font-size: 15px; color: var(--sub); }
+.sparkle .primary, .sparkle .secondary { margin-top: 10px; }
+.keyword { margin: 0 0 20px; padding: 18px 16px; border-radius: 16px; background: var(--field); }
+.keyword p { font-size: 13px; color: var(--sub); }
+.keyword strong { display: block; margin-top: 6px; font-size: 28px; letter-spacing: -0.5px; }
+.keyword span { display: block; margin-top: 8px; font-size: 15px; line-height: 1.5; color: #d1d6db; }
+.keyword .pair { margin-top: 14px; }
+.watchers { margin-top: 10px; font-size: 14px; color: rgb(242 244 246 / 0.72); }
 
 .people { margin: 14px 0 0; padding: 0; list-style: none; }
 .people button { display: flex; gap: 12px; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; }
 .people button > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .people strong { font-size: 15px; }
-.people em { margin-left: 6px; font-style: normal; font-size: 12px; color: #6aa5ff; }
+.people em { margin-left: 6px; font-style: normal; font-size: 12px; color: var(--accent-focus); }
 .people-memo { font-size: 15px; color: #d1d6db; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { margin-top: 20px; color: var(--sub); }
 

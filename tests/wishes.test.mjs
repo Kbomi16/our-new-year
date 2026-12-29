@@ -87,7 +87,13 @@ test("DB는 공개 열 읽기만 허용하고 별 색 목록이 코드와 같다
   assert.match(sql, /using \(deleted_at is null\)/);
   assert.match(sql, /grant select \(id, nickname, memo, azimuth, altitude, size, brightness, twinkle_seed, tint, created_at\)/);
   assert.doesNotMatch(sql, /grant[^;]*(insert|update|delete)[^;]*to[^;]*(anon|authenticated)/);
-  assert.doesNotMatch(sql, /insert into/);
+  assert.doesNotMatch(sql, /insert into public\.wishes/);
+  assert.match(sql, /grant select \(sparkle_count\) on table public\.wishes to anon, authenticated/);
+  assert.match(sql, /alter table public\.wish_sparkles force row level security/);
+  assert.match(sql, /revoke all on table public\.wish_sparkles from public, anon, authenticated/);
+  assert.match(sql, /revoke all on function public\.send_wish_sparkle\(bigint, uuid, uuid\) from public, anon, authenticated/);
+  assert.match(sql, /grant execute on function public\.send_wish_sparkle\(bigint, uuid, uuid\) to service_role/);
+  assert.doesNotMatch(sql, /alter publication supabase_realtime add table public\.wish_sparkles/);
   const allowed = sql.match(/tint in \(([^)]*)\)/)[1].match(/\w+/g);
   assert.deepEqual(allowed, [...tints]);
 });

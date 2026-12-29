@@ -22,7 +22,12 @@ const fullGap = 8000;
 export const emptySky: Sky = { items: [], total: 0, ready: false, offline: false };
 
 function same(a: Wish | undefined, b: Wish) {
-  return a !== undefined && a.nickname === b.nickname && a.memo === b.memo;
+  return a !== undefined && a.nickname === b.nickname && a.memo === b.memo && a.sparkleCount === b.sparkleCount;
+}
+
+function keepSparkles(previous: Wish | undefined, next: Wish): Wish {
+  const sparkleCount = Math.max(previous?.sparkleCount ?? 0, next.sparkleCount ?? 0);
+  return sparkleCount === next.sparkleCount ? next : { ...next, sparkleCount };
 }
 
 /**
@@ -56,7 +61,18 @@ export class SkyStore {
   /** 저장 응답으로 받은 내 소원을 바로 반영합니다. */
   put(wish: Wish) {
     this.touched.add(wish.id);
-    this.map.set(wish.id, wish);
+    this.map.set(wish.id, keepSparkles(this.map.get(wish.id), wish));
+    this.publish({});
+  }
+
+  /** 반짝 보내기 응답의 개수를 반영합니다. 더 작은 수로는 되돌리지 않습니다. */
+  setSparkles(id: number, count: number) {
+    const current = this.map.get(id);
+    if (!current) return;
+    const sparkleCount = Math.max(current.sparkleCount, count);
+    if (sparkleCount === current.sparkleCount) return;
+    this.touched.add(id);
+    this.map.set(id, { ...current, sparkleCount });
     this.publish({});
   }
 
@@ -106,8 +122,9 @@ export class SkyStore {
   private merge(items: Wish[]) {
     let changed = false;
     for (const item of items) {
-      if (this.touched.has(item.id) || same(this.map.get(item.id), item)) continue;
-      this.map.set(item.id, item);
+      const next = keepSparkles(this.map.get(item.id), item);
+      if (this.touched.has(item.id) || same(this.map.get(item.id), next)) continue;
+      this.map.set(item.id, next);
       changed = true;
     }
     return changed;

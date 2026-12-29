@@ -86,3 +86,106 @@ begin
   end if;
 end;
 $$;
+
+-- 반짝 보내기 추가. 기존 wishes 테이블이 있는 상태에서 실행합니다.
+begin;
+
+alter table public.wishes
+  add column if not exists sparkle_count integer not null default 0;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'wishes_sparkle_count_check'
+      and conrelid = 'public.wishes'::regclass
+  ) then
+    alter table public.wishes
+      add constraint wishes_sparkle_count_check check (sparkle_count >= 0);
+  end if;
+end;
+$$;
+
+grant select (sparkle_count) on table public.wishes to anon, authenticated;
+
+create table if not exists public.wish_sparkles (
+  id bigint generated always as identity primary key,
+  wish_id bigint not null references public.wishes(id) on delete cascade,
+  visitor_id uuid not null,
+  browser_key uuid not null,
+  created_at timestamptz not null default now(),
+  constraint wish_sparkles_wish_visitor_key unique (wish_id, visitor_id),
+  constraint wish_sparkles_wish_browser_key unique (wish_id, browser_key)
+);
+
+create index if not exists wish_sparkles_visitor_idx
+  on public.wish_sparkles (visitor_id);
+create index if not exists wish_sparkles_browser_idx
+  on public.wish_sparkles (browser_key);
+
+alter table public.wish_sparkles enable row level security;
+alter table public.wish_sparkles force row level security;
+
+revoke all on table public.wish_sparkles from public, anon, authenticated;
+grant select, insert on table public.wish_sparkles to service_role;
+grant usage, select on sequence public.wish_sparkles_id_seq to service_role;
+
+create or replace function public.send_wish_sparkle(
+  p_wish_id bigint,
+  p_visitor_id uuid,
+  p_browser_key uuid
+)
+returns table (result text, sparkle_count integer)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  target public.wishes%rowtype;
+  next_count integer;
+begin
+  if p_wish_id is null or p_visitor_id is null or p_browser_key is null then
+    return query select 'invalid'::text, 0;
+    return;
+  end if;
+
+  select w.* into target
+  from public.wishes w
+  where w.id = p_wish_id
+  for update;
+
+  if not found or target.deleted_at is not null then
+    return query select 'not_found'::text, 0;
+    return;
+  end if;
+
+  if target.visitor_id = p_visitor_id or target.browser_key = p_browser_key then
+    return query select 'own'::text, target.sparkle_count;
+    return;
+  end if;
+
+  if exists (
+    select 1 from public.wish_sparkles s
+    where s.wish_id = p_wish_id
+      and (s.visitor_id = p_visitor_id or s.browser_key = p_browser_key)
+  ) then
+    return query select 'duplicate'::text, target.sparkle_count;
+    return;
+  end if;
+
+  insert into public.wish_sparkles (wish_id, visitor_id, browser_key)
+  values (p_wish_id, p_visitor_id, p_browser_key);
+
+  update public.wishes w
+  set sparkle_count = w.sparkle_count + 1
+  where w.id = p_wish_id
+  returning w.sparkle_count into next_count;
+
+  return query select 'created'::text, next_count;
+end;
+$$;
+
+revoke all on function public.send_wish_sparkle(bigint, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.send_wish_sparkle(bigint, uuid, uuid) to service_role;
+
+commit;
