@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { nicknameMarks, placeNames } from "../lib/engage.ts";
 import { brightDawn, stage, sunHeight } from "../lib/show.ts";
 import { displayStar, skyPoint } from "../lib/wishes.ts";
@@ -65,6 +66,19 @@ test("첫 시선은 최근 별이 많은 쪽을 고르고 북쪽을 조금 더 �
   assert.ok(Math.abs(north) < 0.4, `북쪽 시선 ${north}`);
   const east = openingYaw(Array.from({ length: 12 }, (_, i) => ({ azimuth: 80 + i, altitude: 30, createdAt: 20 - i })));
   assert.ok(east > 0.8 && east < 2, `동쪽 시선 ${east}`);
+});
+
+test("배경 별은 카메라 변환을 한 번만 적용하고 품질에 따라 그리는 개수를 줄인다", () => {
+  const backdrop = readFileSync(new URL("../app/sky/backdrop.ts", import.meta.url), "utf8");
+  const scene = readFileSync(new URL("../app/sky/scene.ts", import.meta.url), "utf8");
+  const glsl = readFileSync(new URL("../app/sky/glsl.ts", import.meta.url), "utf8");
+  assert.match(backdrop, /gl_Position = projectionMatrix \* modelViewMatrix \* vec4\(position, 1\.0\);/);
+  assert.doesNotMatch(backdrop, /viewMatrix \* modelViewMatrix/);
+  assert.match(backdrop, /background-stars-2027/);
+  assert.match(scene, /starGeometry\.setDrawRange\(0, Math\.floor\(starTotal \* \(quality >= 2 \? 1 : quality === 1 \? 0\.65 : 0\.38\)\)\);/);
+  assert.match(glsl, /float fbm3\(vec2 p\)/);
+  assert.match(glsl, /float rift = exp\(-lane \* lane\);/);
+  assert.doesNotMatch(glsl, /vec3 milkyWay\(/);
 });
 
 test("저사양 기기는 가장 낮은 품질로 시작한다", () => {

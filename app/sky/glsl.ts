@@ -10,13 +10,18 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  vec4 n = vec4(
+    hash(i), hash(i + vec2(1.0, 0.0)),
+    hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)));
+  return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
 }
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+float fbm3(vec2 p) {
+  float v = 0.55 * noise(p);
+  v += 0.29 * noise(p * 2.07 + vec2(1.7, 9.2));
+  v += 0.16 * noise(p * 4.31 + vec2(8.3, 2.8));
   return v;
 }
+vec3 hex(float r, float g, float b) { return vec3(r, g, b) / 255.0; }
 `;
 
 /** 밤과 해돋이 하늘을 하나의 값으로 섞습니다. 해는 북쪽 산 너머에서 뜹니다. */
@@ -32,9 +37,10 @@ float sunHeight(float sun) {
 vec3 sunDirection(float sun) { return normalize(vec3(0.0, sunHeight(sun), -1.0)); }
 
 vec3 nightSky(float h) {
-  vec3 color = mix(vec3(0.235, 0.259, 0.412), vec3(0.114, 0.153, 0.298), smoothstep(0.0, 0.20, h));
-  color = mix(color, vec3(0.063, 0.098, 0.216), smoothstep(0.20, 0.46, h));
-  return mix(color, vec3(0.027, 0.047, 0.125), smoothstep(0.46, 1.0, h));
+  h = max(h, 0.0);
+  vec3 color = mix(hex(60.0, 66.0, 105.0), hex(29.0, 39.0, 76.0), smoothstep(0.0, 0.20, h));
+  color = mix(color, hex(16.0, 25.0, 55.0), smoothstep(0.16, 0.46, h));
+  return mix(color, hex(7.0, 12.0, 32.0), smoothstep(0.42, 0.95, h));
 }
 
 vec3 daySky(vec3 d, float h) {
@@ -48,6 +54,8 @@ vec3 baseSky(vec3 d, float dawn, float sun) {
   float h = d.y;
   float bright = brightDawn(dawn);
   vec3 night = nightSky(h);
+  float north = 0.5 + 0.5 * max(dot(normalize(vec3(d.x, 0.0, d.z) + vec3(0.0, 0.0, -0.0001)), vec3(0.25, 0.0, -0.968)), 0.0);
+  night += vec3(0.055, 0.030, 0.025) * exp(-max(h, 0.0) * 13.0) * north;
   float horizonGlow = exp(-max(h, 0.0) * 6.5);
   vec3 horizon = mix(vec3(0.42, 0.36, 0.58), vec3(0.78, 0.52, 0.48), dawn);
   vec3 early = mix(night, horizon, horizonGlow * dawn * (1.0 - bright) * 0.88);
@@ -64,24 +72,32 @@ vec3 baseSky(vec3 d, float dawn, float sun) {
   return color;
 }
 
-vec3 milkyWay(vec3 d, float detail) {
-  vec3 axis = normalize(vec3(0.85, -0.42, -0.157));
-  float off = dot(d, axis);
-  float wide = exp(-off * off * 25.0);
-  float core = exp(-off * off * 150.0);
-  float lane = 0.0;
-  if (detail > 0.5 && wide > 0.02) {
-    float dust = fbm(d.xz * 2.4 + d.y * 3.1);
-    lane = smoothstep(0.42, 0.72, dust) * (0.35 + 0.65 * core);
-  }
-  vec3 glow = mix(vec3(0.467, 0.510, 0.663), vec3(0.745, 0.694, 0.627), core);
-  return glow * (wide * 0.34 + core * 0.52) * (1.0 - lane * 0.72) * smoothstep(-0.04, 0.12, d.y);
-}
-
 vec3 detailedSky(vec3 d, float dawn, float sun, float detail) {
-  vec3 color = baseSky(d, dawn, sun);
-  float fade = 1.0 - brightDawn(dawn);
-  if (fade > 0.001) color += milkyWay(d, detail) * fade;
-  return color;
+  vec3 c = baseSky(d, dawn, sun);
+  float h = d.y;
+    // 뒤쪽 이음새를 피하려고 연속된 방향 좌표를 써요.
+  vec2 mp = vec2(d.x * 4.0 + d.y * 1.5, d.y * 4.2 + d.z * 1.8);
+  if (dawn < 0.85) {
+    vec3 axis = normalize(vec3(0.85, -0.42, -0.157));
+    float b = dot(d, axis);
+    float fade = (1.0 - smoothstep(0.05, 0.85, dawn)) * (1.0 - brightDawn(dawn)) * smoothstep(-0.01, 0.15, h);
+    if (abs(b) < 0.48) {
+      float broad = fbm3(mp * 1.25 + vec2(2.0, 4.0));
+      float off = b + (broad - 0.5) * 0.12;
+      float band = exp(-off * off * 25.0);
+      float core = exp(-off * off * 150.0);
+      float cl = noise(mp * 3.1 + vec2(5.2, 1.3));
+      float fine = 0.5;
+      if (detail > 0.5) fine = noise(mp * 9.0 + vec2(3.1, 7.7)) * 0.65 + noise(mp * 19.0) * 0.35;
+      float lane = (off - 0.018 * sin(d.y * 13.0 + d.x * 8.0)) / 0.035;
+      float rift = exp(-lane * lane);
+      rift *= smoothstep(0.28, 0.65, cl);
+      float m = band * (0.30 + 0.70 * cl) * (0.45 + 0.85 * broad) * (0.65 + 0.55 * fine);
+      vec3 mc = mix(hex(119.0, 130.0, 169.0), hex(190.0, 177.0, 160.0), core * cl);
+      c += mc * m * 0.43 * (1.0 - rift * 0.62) * fade;
+      c *= 1.0 - rift * band * 0.10 * fade;
+    }
+  }
+  return c;
 }
 `;

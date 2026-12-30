@@ -1,6 +1,6 @@
 import {
   BufferAttribute, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4,
-  AdditiveBlending, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, Vector3, type Camera, type PerspectiveCamera,
+  CustomBlending, OneFactor, OneMinusSrcAlphaFactor, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, Vector3, type Camera, type PerspectiveCamera,
 } from "three";
 import { sparkleLevel, sparkleScale } from "../../lib/engage";
 import { displayPoint, displayStar, type Tint, type Wish } from "../../lib/wishes";
@@ -28,8 +28,9 @@ function material(shared: Shared, mirror: boolean) {
     depthTest: true,
     vertexShader: `
       attribute float aSize, aBright, aSeed, aBorn, aGlow, aRiseStart, aRiseDuration, aSparkle;
-      uniform float uTime, uPixel, uSpot, uFlash, uFlashStart, uCalm;
+      uniform float uTime, uPixel, uSpot, uFlash, uFlashStart, uCalm, uDawn;
       varying vec3 vTint;
+      varying float vSelected;
       varying float vBright, vSeed, vGlow, vFade, vSparkle;
       varying vec2 vUv;
       float easeInOutCubic(float t) {
@@ -71,10 +72,15 @@ function material(shared: Shared, mirror: boolean) {
         float spot = (uSpot >= 0.0 && abs(float(gl_InstanceID) - uSpot) < 0.1) ? 1.0 : 0.0;
         float size = aSize * (1.0 + aGlow * 0.45) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55) * (1.0 + flash * 0.8) * (1.0 + spot * 0.35);
         size = min(size, flash > 0.0 ? 6.8 : 4.2);
+        float nightSize = (1.00 + aSize * 0.62) * (1.0 + aGlow * 0.25) * mix(0.3, 1.0, born) * (1.0 + pulse * 0.55) * (1.0 + flash * 0.8) * (1.0 + spot * 0.35);
+        nightSize = min(nightSize, flash > 0.0 ? 3.6 : 2.8);
+        size = mix(nightSize, size, smoothstep(0.19825, 0.70, uDawn));
         ${mirror ? "// 호수에 비친 별은 수면 아래로 뒤집어 그립니다.\n        center.y = -center.y;\n        view = viewMatrix * vec4(center, 1.0);" : ""}
         view.xy += position.xy * size * ${mirror ? "vec2(7.0, 16.0)" : "9.0"};
         gl_Position = projectionMatrix * view;
         vTint = mix(instanceColor, vec3(${glowTint.join(", ")}), aGlow);
+        vTint = mix(mix(instanceColor, vec3(0.75, 0.68, 1.0), aGlow), vTint, smoothstep(0.19825, 0.70, uDawn));
+        vSelected = max(spot, aGlow);
         vBright = min(1.0, aBright * born * (1.0 + pulse * 0.45) * (1.0 + flash * 0.85) * (1.0 + spot * 0.4));
         vSeed = aSeed;
         vGlow = max(aGlow, max(flash, spot));
@@ -84,21 +90,38 @@ function material(shared: Shared, mirror: boolean) {
     fragmentShader: `
       uniform float uTime, uDawn, uDim, uCalm;
       varying vec3 vTint;
-      varying float vBright, vSeed, vGlow, vFade, vSparkle;
+      varying float vBright, vSeed, vGlow, vFade, vSparkle, vSelected;
       varying vec2 vUv;
       void main() {
-        float r = length(vUv * 2.0 - 1.0);
-        float twinkle = 1.0 - (0.28 - uCalm * 0.18) * (0.5 + 0.5 * sin(uTime * (1.2 + fract(vSeed) * 2.4) + vSeed * 50.0));
-        float core = smoothstep(0.28, 0.0, r);
-        float halo = pow(max(1.0 - r, 0.0), 3.4) * (0.28 + vSparkle * 0.35);
-        float ring = smoothstep(0.08, 0.0, abs(r - 0.62)) * step(0.45, vGlow);
-        float light = min(1.0, core + halo) * (0.35 + 0.65 * vBright) * twinkle;
-        light = max(light, ring * 0.85);
-        // 해돋이 하늘에서도 소원 별은 눌러 볼 수 있게 밝기를 남깁니다.
-        light *= mix(1.0, 0.70, uDawn);
-        gl_FragColor = vec4(mix(vTint, vec3(0.608, 0.522, 1.0), ring) * light * vFade * uDim, 1.0);
+        vec2 q = vUv * 2.0 - 1.0;
+        float r = length(q);
+        float twinkle = 1.0 - 0.16 * (1.0 - uCalm) * (0.5 + 0.5 * sin(uTime * (0.7 + fract(vSeed) * 1.1) + vSeed * 50.0));
+        float core = 1.0 - smoothstep(0.12, 0.29, r);
+        float halo = exp(-r * r * 9.0) * (0.25 + 0.12 * vSparkle);
+        float ring = (1.0 - smoothstep(0.025, 0.065, abs(r - 0.68))) * vSelected;
+        vec3 col = vTint * (core + halo) + vec3(0.61, 0.52, 1.0) * ring * 0.9;
+        float light = (0.52 + 0.48 * vBright) * twinkle * (1.0 + 0.35 * vSelected);
+        float alpha = clamp(core + halo + ring * 0.85, 0.0, 1.0);
+        float fade = mix(1.0, 0.70, uDawn) * vFade * uDim * light;
+        vec4 night = vec4(min(col * fade, vec3(1.0)), min(alpha * fade, 1.0) * uDawn * 0.65);
+        float morning = smoothstep(0.19825, 0.70, uDawn);
+        if (morning <= 0.0) {
+          gl_FragColor = night;
+          return;
+        }
+        float dayTwinkle = 1.0 - (0.28 - uCalm * 0.18) * (0.5 + 0.5 * sin(uTime * (1.2 + fract(vSeed) * 2.4) + vSeed * 50.0));
+        float dayCore = smoothstep(0.28, 0.0, r);
+        float dayHalo = pow(max(1.0 - r, 0.0), 3.4) * (0.28 + vSparkle * 0.35);
+        float dayRing = smoothstep(0.08, 0.0, abs(r - 0.62)) * step(0.45, vGlow);
+        float dayLight = min(1.0, dayCore + dayHalo) * (0.35 + 0.65 * vBright) * dayTwinkle;
+        dayLight = max(dayLight, dayRing * 0.85);
+        dayLight *= mix(1.0, 0.70, uDawn);
+        vec4 day = vec4(mix(vTint, vec3(0.608, 0.522, 1.0), dayRing) * dayLight * vFade * uDim, 0.0);
+        gl_FragColor = mix(night, day, morning);
       }`,
-    blending: AdditiveBlending,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
   });
 }
 

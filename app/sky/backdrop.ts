@@ -1,5 +1,5 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh,
   PlaneGeometry, Points, ShaderMaterial, SphereGeometry, type IUniform,
 } from "three";
 import { seeded } from "../../lib/random";
@@ -22,15 +22,16 @@ function skyMaterial(shared: Shared) {
         gl_Position = clip.xyww;
       }`,
     fragmentShader: `
-      uniform float uDawn, uSun, uDetail;
+      uniform float uDawn, uSun, uDim, uDetail;
       varying vec3 vDir;
       ${noiseGlsl}
       ${skyGlsl}
       void main() {
         vec3 d = normalize(vDir);
         vec3 color = detailedSky(d, uDawn, uSun, uDetail);
-        color += (hash(gl_FragCoord.xy) - 0.5) * (1.5 / 255.0);
-        gl_FragColor = vec4(color, 1.0);
+        color += (hash(gl_FragCoord.xy) - 0.5) * 1.5 / 255.0;
+        float dim = mix(mix(1.0, uDim, 0.85), 1.0, brightDawn(uDawn));
+        gl_FragColor = vec4(color * dim, 1.0);
       }`,
   });
 }
@@ -173,60 +174,67 @@ function lakeMaterial(shared: Shared) {
 }
 
 function fieldStars(shared: Shared, count: number) {
-  const random = seeded("field-stars");
-  const axis = [0.85, -0.42, -0.157];
-  const length = Math.hypot(...axis);
+  const TAU = Math.PI * 2;
+  const random = seeded("background-stars-2027");
   const positions = new Float32Array(count * 3);
-  const sizes = new Float32Array(count);
-  const brights = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    let x = 0, y = 0, z = 0;
-    for (let tries = 0; tries < 8; tries++) {
-      const u = random() * 2 - 1, a = random() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-      x = Math.cos(a) * s; y = u; z = Math.sin(a) * s;
-      if (y < -0.02) continue;
-      const off = (x * axis[0] + y * axis[1] + z * axis[2]) / length;
-      if (random() < 0.42 + 0.5 * Math.exp(-off * off * 18)) break;
-    }
-    positions.set([x * 860, y * 860, z * 860], i * 3);
-    const big = random() > 0.92;
-    sizes[i] = big ? 1.9 + random() * 0.8 : 1.15 + random() * 0.55;
-    brights[i] = big ? 0.72 + random() * 0.24 : 0.34 + random() * 0.28;
+  const data = new Float32Array(count * 3);
+  const len = Math.hypot(0.85, -0.42, -0.157);
+  const axis = [0.85 / len, -0.42 / len, -0.157 / len];
+  let placed = 0, guard = 0;
+  while (placed < count && guard < count * 30) {
+    guard++;
+    const y = 0.015 + random() * 0.985;
+    const a = random() * TAU;
+    const r = Math.sqrt(1 - y * y);
+    const x = Math.sin(a) * r, z = -Math.cos(a) * r;
+    const b = x * axis[0] + y * axis[1] + z * axis[2];
+    const density = 0.30 + 0.70 * Math.exp(-b * b * 35.0);
+    if (random() > density) continue;
+    positions.set([x * 850, y * 850, z * 850], placed * 3);
+    data.set([random(), random(), random()], placed * 3);
+    placed++;
   }
+  // 미리 섞어 두어야 저사양에서 앞부분만 그려도 전체에 고르게 남아요.
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  geometry.setAttribute("aSize", new BufferAttribute(sizes, 1));
-  geometry.setAttribute("aBright", new BufferAttribute(brights, 1));
+  geometry.setAttribute("aData", new BufferAttribute(data, 3));
+  geometry.setDrawRange(0, placed);
   const material = new ShaderMaterial({
-    uniforms: { ...uniforms(shared), uCount: { value: count } },
+    uniforms: uniforms(shared),
     transparent: true,
     depthWrite: false,
     depthTest: true,
+    blending: AdditiveBlending,
     vertexShader: `
-      attribute float aSize, aBright;
-      uniform float uPixel, uStars, uCount;
-      varying float vBright;
+      attribute vec3 aData;
+      uniform float uTime, uPixel, uDawn, uCalm;
+      varying float vAlpha;
+      varying vec3 vColor;
       void main() {
-        vBright = aBright;
-        vec4 view = viewMatrix * modelMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * view;
-        float keep = step(float(gl_VertexID), uCount * uStars);
-        gl_PointSize = aSize * uPixel * keep;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        float bright = pow(aData.x, 3.0);
+        gl_PointSize = max(1.5, (1.0 + bright * 1.65) * uPixel);
+        float twinkle = 1.0 - 0.12 * (1.0 - uCalm) * (0.5 + 0.5 * sin(uTime * (0.5 + aData.y) + aData.z * 40.0));
+        vAlpha = (0.34 + 0.66 * pow(aData.x, 1.35)) * twinkle;
+        vAlpha *= smoothstep(0.015, 0.16, position.y / 850.0);
+        vAlpha *= mix(1.0, bright * 0.20, smoothstep(0.05, 0.9, uDawn));
+        vAlpha *= 1.0 - smoothstep(0.19825, 0.62, uDawn);
+        vColor = aData.z < 0.22 ? vec3(1.0, 0.91, 0.78) : aData.z < 0.52 ? vec3(0.76, 0.83, 1.0) : vec3(0.94, 0.94, 0.98);
       }`,
     fragmentShader: `
-      uniform float uDawn, uDim;
-      varying float vBright;
+      uniform float uDim;
+      varying float vAlpha;
+      varying vec3 vColor;
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
-        float a = pow(max(1.0 - r, 0.0), 1.6) * vBright;
-        float fade = 1.0 - smoothstep(0.19825, 0.62, uDawn);
-        gl_FragColor = vec4(vec3(0.86, 0.89, 0.96) * a * uDim, a * fade);
+        float a = 1.0 - smoothstep(0.15, 1.0, r);
+        gl_FragColor = vec4(vColor * a * vAlpha * uDim, 1.0);
       }`,
   });
   const points = new Points(geometry, material);
+  points.name = "background-stars";
   points.frustumCulled = false;
   points.renderOrder = -9;
-  points.raycast = () => {};
   return points;
 }
 
