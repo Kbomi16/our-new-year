@@ -669,6 +669,35 @@ body:has(.admin) { background: #fff; }
 .admin-list p { margin: 4px 0; overflow-wrap: anywhere; }
 .admin-list small { color: #8b95a1; }
 .admin-error { color: #f04452; }
+.admin-show { margin: 24px 0 8px; padding: 16px; border-radius: 16px; background: #f2f4f6; }
+.admin-show h2 { font-size: 18px; }
+.admin-show-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.admin-show-links a { display: inline-flex; align-items: center; text-decoration: none; }
+.admin-preview {
+  position: fixed;
+  z-index: 40;
+  left: 12px;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  pointer-events: none;
+}
+.admin-preview a {
+  pointer-events: auto;
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: rgb(8 10 22 / 0.72);
+  color: #fff;
+  font-size: 13px;
+  text-decoration: none;
+}
+.admin-preview a[aria-current="page"] { background: #6d5cff; }
+body:has(.admin-preview) .bottom { bottom: calc(58px + env(safe-area-inset-bottom)); }
+body:has(.admin-preview) .show-copy { bottom: calc(72px + env(safe-area-inset-bottom)); }
+.admin-show-links a { white-space: nowrap; }
 
 @media (min-width: 600px) {
   .bottom, .last-ten, .show-copy { left: 0; right: 0; margin-inline: auto; }
