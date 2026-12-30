@@ -696,6 +696,26 @@ body:has(.admin) { background: #fff; }
 }
 .scene-dock button[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
 .scene-dock .scene-day { color: #243044; }
+.site-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.site-foot a { color: rgb(255 255 255 / 0.72); text-decoration: none; }
+.install-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.install-steps { margin: 8px 0 0; padding: 0; list-style: none; line-height: 1.7; }
 .app:has(.scene-dock) .bottom { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .app:has(.scene-dock) .show-copy { bottom: calc(78px + env(safe-area-inset-bottom)); }
 .app:has(.scene-dock) .test-mark { bottom: calc(52px + env(safe-area-inset-bottom)); }

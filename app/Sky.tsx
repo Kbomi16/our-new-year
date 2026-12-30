@@ -17,6 +17,7 @@ import { usePresence } from "./usePresence";
 import { emptySky, SkyStore } from "../lib/store";
 import { visitorId } from "../lib/visitor";
 import Button from "./Button";
+import InstallApp from "./InstallApp";
 import Countdown from "./Countdown";
 import NicknameLayer from "./NicknameLayer";
 import PeopleList from "./PeopleList";
@@ -460,6 +461,10 @@ export default function Sky({ allowTest, allowFake, configured, scenes = true }:
                 </div>
               </>
               : <Button variant="primary" onClick={mine.hung ? findMine : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</Button>}
+          <footer className="site-foot">
+            <a href="https://linktr.ee/kbomi16" target="_blank" rel="noreferrer">linktr.ee/kbomi16</a>
+            <InstallApp />
+          </footer>
         </div>}
 
       {visible && flat && step === "home" &&

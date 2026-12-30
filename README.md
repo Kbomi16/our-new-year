@@ -12,6 +12,7 @@ Node.js 22.18 이상과 pnpm이 필요합니다.
 2. 아래 순서로 Supabase를 준비합니다.
 3. `.env.example`을 `.env.local`로 복사하고 값을 채웁니다.
 4. `pnpm dev`를 실행하고 http://localhost:3000 을 엽니다. 관리자 화면은 `/admin`입니다.
+5. 홈 화면 추가는 안드로이드에서 버튼으로 바로 설치하고, 아이폰에서는 안내를 보여 줍니다.
 
 ### Supabase 준비
 
