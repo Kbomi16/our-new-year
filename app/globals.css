@@ -696,9 +696,38 @@ body:has(.admin) { background: #fff; }
 }
 .scene-dock button[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
 .scene-dock .scene-day { color: #243044; }
-.app:has(.scene-dock) .bottom { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
-.app:has(.scene-dock) .show-copy { bottom: calc(78px + env(safe-area-inset-bottom)); }
-.app:has(.scene-dock) .test-mark { bottom: calc(52px + env(safe-area-inset-bottom)); }
+.site-foot {
+  position: absolute;
+  z-index: 11;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 4px 16px max(8px, env(safe-area-inset-bottom));
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+.site-foot a, .install-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(242 244 246 / 0.38);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.dawn .site-foot a, .dawn .install-btn { color: rgb(36 32 58 / 0.42); }
+.install-steps { margin: 8px 0 0; padding: 0; list-style: none; line-height: 1.7; }
+.app:has(.site-foot) .bottom { padding-bottom: calc(36px + env(safe-area-inset-bottom)); }
+.app:has(.scene-dock) .scene-dock { bottom: calc(34px + env(safe-area-inset-bottom)); }
+.app:has(.scene-dock) .bottom { padding-bottom: calc(114px + env(safe-area-inset-bottom)); }
+.app:has(.scene-dock) .show-copy { bottom: calc(100px + env(safe-area-inset-bottom)); }
+.app:has(.site-foot) .test-mark { bottom: calc(28px + env(safe-area-inset-bottom)); }
+.app:has(.scene-dock) .test-mark { bottom: calc(68px + env(safe-area-inset-bottom)); }
 .admin-show-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .admin-show-grid a {
   display: flex;
@@ -746,6 +775,7 @@ body:has(.admin) { background: #fff; }
 .admin-preview a[aria-current="page"] { outline: 2px solid #fff; outline-offset: 1px; }
 body:has(.admin-preview) .bottom { bottom: calc(92px + env(safe-area-inset-bottom)); }
 body:has(.admin-preview) .show-copy { bottom: calc(104px + env(safe-area-inset-bottom)); }
+body:has(.admin-preview) .site-foot { bottom: calc(88px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 600px) {
   .bottom, .last-ten, .show-copy { left: 0; right: 0; margin-inline: auto; }
