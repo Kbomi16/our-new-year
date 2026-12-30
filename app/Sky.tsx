@@ -9,6 +9,7 @@ import { keywordFor } from "../lib/keywords";
 import { download, makeMyWishPoster, makePoster, posterSize } from "../lib/poster";
 import { recentOther } from "../lib/engage";
 import { isInAppBrowser, shareUrl } from "../lib/share";
+import { replayScenes } from "../lib/replay";
 import { showStep } from "../lib/show";
 import { site } from "../lib/site";
 import { addWish, loadMine, SkyError, source, updateWish, watchSky } from "../lib/sky";
@@ -58,7 +59,7 @@ function number(value: number) {
   return value.toLocaleString("ko-KR");
 }
 
-export default function Sky({ allowTest, allowFake, configured }: { allowTest: boolean; allowFake: boolean; configured: boolean }) {
+export default function Sky({ allowTest, allowFake, configured, scenes = true }: { allowTest: boolean; allowFake: boolean; configured: boolean; scenes?: boolean }) {
   const [store] = useState(() => new SkyStore(source));
   const [fakeStore, setFakeStore] = useState<SkyStore | null>(null);
   const current = fakeStore ?? store;
@@ -94,9 +95,10 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const projectStar = useCallback((id: number) => view.current?.project(id) ?? null, []);
   const sunScreen = useCallback(() => view.current?.sun() ?? null, []);
 
-  const { phase, count, showAt, testing, left, at, skip } = useShow(allowTest, sceneReady || flat);
+  const { phase, count, showAt, testing, left, at, skip, replay, replayOpen, look } = useShow(allowTest, sceneReady || flat);
   const showing = phase === "show";
-  const dawn = phase === "after";
+  const dawn = replay ? replay === "day" : phase === "after";
+  const unlocked = phase === "after" || replay !== null;
   const seenPhase = useRef(phase);
   const mineId = mine.wish?.id;
   const { items, total, ready } = sky;
@@ -259,8 +261,8 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
       else {
         setWishPoster(makeMyWishPoster({
           memo: saved.memo,
-          dawn,
-          keyword: dawn ? keywordFor(saved.id).word : undefined,
+          dawn: unlocked,
+          keyword: unlocked ? keywordFor(saved.id).word : undefined,
           host: new URL(shareUrl()).host,
         }));
       }
@@ -330,7 +332,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   const stepName = showAt === null ? null : showStep(showAt);
   const recent = recentOther(items, mineId);
   const share = {
-    dawn,
+    dawn: unlocked,
     total,
     wishId: mine.editable ? mine.wish?.id : undefined,
     memo: mine.editable ? mine.wish?.memo : undefined,
@@ -363,7 +365,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
   useEffect(() => {
     const previous = seenPhase.current;
     seenPhase.current = phase;
-    if (previous === "show" && phase === "after") pendingKeyword.current = true;
+    if (previous === "show" && phase === "after" && !replay && scenes) pendingKeyword.current = true;
     if (!pendingKeyword.current || step === "write" || !mineReady || !ready) return;
     pendingKeyword.current = false;
     const target = mineId !== undefined && items.some(item => item.id === mineId) ? mineId
@@ -373,7 +375,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
     lastOpened.current = target;
     setFocusKeyword(true);
     setStack([{ kind: "wish", id: target }]);
-  }, [phase, mineReady, ready, step, mineId, items]);
+  }, [phase, replay, scenes, mineReady, ready, step, mineId, items]);
 
   const toast = notice || (sky.offline && visible && configured && !fakeStore ? "하늘에 다시 연결하고 있어요." : "");
   const recentVisible = Boolean(recent && recentDismissed !== recent.id && visible && !sheetOpen && step === "home");
@@ -433,6 +435,12 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
               </p>
               {watchers !== null && watchers > 1 && <p className="watchers">지금 <b>{number(watchers)}</b>명이 같은 하늘을 보고 있어요</p>}
             </div>
+            : replay === "night"
+            ? <div className="headline">
+              <p>새해 전 밤</p>
+              <h1>밤하늘을 다시 보고 있어요</h1>
+              <p className="sub">별을 누르면 새해 키워드를 볼 수 있어요</p>
+            </div>
             : <div className="headline">
               <Countdown left={left} home />
               <h1>12월 31일 밤 11시 50분, 새해를 같이 맞아요</h1>
@@ -443,7 +451,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
           {!configured && !fakeStore && <p className="setup" role="status">하늘 연결 설정이 필요해요. 환경 변수를 채우면 별을 남길 수 있어요.</p>}
           {mine.deleted
             ? <p className="hidden-note" role="status">숨겨진 소원은 수정하거나 다시 남길 수 없어요. 하늘은 계속 둘러볼 수 있어요.</p>
-            : dawn
+            : unlocked
               ? <>
                 <Button variant="primary" onClick={mine.hung ? () => { setFocusKeyword(true); findMine(); } : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</Button>
                 <div className="pair">
@@ -481,7 +489,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
 
       {visible && wish &&
         <WishSheet key={wish.id} item={wish} close={closeAll} onBack={canBack ? back : undefined}
-          mine={wish.id === mineId} editable={mine.editable} hung={mine.hung} dawn={dawn} waiting={phase === "before"}
+          mine={wish.id === mineId} editable={mine.editable} hung={mine.hung} dawn={unlocked} waiting={phase === "before" && !replay}
           sparkle={configured && !fakeStore} focusKeyword={focusKeyword}
           onCount={next => current.setSparkles(wish.id, next)} onFlash={id => view.current?.flash(id)}
           notify={tell} save={save}
@@ -497,7 +505,7 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
         <ShareSheet share={share} close={closeAll} onBack={canBack ? back : undefined}
           notify={tell} poster={poster} save={save} />}
       {visible && top?.kind === "success" && mine.wish && mine.editable &&
-        <SuccessSheet wish={mine.wish} dawn={dawn} total={total} prepare={wishPoster}
+        <SuccessSheet wish={mine.wish} dawn={unlocked} total={total} prepare={wishPoster}
           close={closeAll} onBack={canBack ? back : undefined} save={save} />}
       {visible && preview &&
         <Sheet title="이미지를 길게 눌러 저장해 주세요" preview close={closeAll} onBack={canBack ? back : undefined}>
@@ -507,6 +515,17 @@ export default function Sky({ allowTest, allowFake, configured }: { allowTest: b
         </Sheet>}
 
       <Toast key={noticeKey} message={toast} raise={stack.length} />
+      {scenes && replayOpen && !sheetOpen && (replay !== null || phase === "after") &&
+        <nav className={`scene-dock ${dawn ? "day" : ""}`} aria-label="장면 다시 보기">
+          {replayScenes.map(scene => (
+            <button key={scene.id} type="button" className={`scene-${scene.id}`}
+              aria-pressed={replay ? replay === scene.id : scene.id === "day"}
+              onClick={() => look(scene.id)}>
+              {scene.label}
+            </button>
+          ))}
+        </nav>}
+
       {(testing || fakeStore) && <div className="test-mark">{testing ? "테스트 시각" : "가상 별"}</div>}
     </main>
   );
