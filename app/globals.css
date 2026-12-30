@@ -40,6 +40,10 @@ h1, h2, p { margin: 0; }
   pointer-events: none;
   background: linear-gradient(rgb(2 3 10 / 0.48), transparent 20%, transparent 58%, rgb(2 3 10 / 0.62));
 }
+.app[data-phase="before"]:not(.dawn)::after,
+.app[data-phase="wait"]:not(.dawn)::after {
+  background: linear-gradient(rgb(3 5 16 / 0.34), transparent 15%, transparent 58%, rgb(4 6 18 / 0.40) 68%, rgb(4 6 18 / 0.62));
+}
 .dawn::before { background: linear-gradient(#4d6bc7, #9e99dc 40%, #fdc795 70%, #5a4a66); }
 .dawn::after {
   content: "";

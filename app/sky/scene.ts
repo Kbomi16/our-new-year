@@ -62,7 +62,9 @@ export class SkyScene {
 
   setQuality(quality: number) {
     this.shared.uDetail.value = quality > 0 ? 1 : 0;
-    this.shared.uStars.value = quality >= 2 ? 1 : quality === 1 ? 0.65 : 0.38;
+    const starGeometry = this.backdrop.stars.geometry;
+    const starTotal = starGeometry.attributes.position.count;
+    starGeometry.setDrawRange(0, Math.floor(starTotal * (quality >= 2 ? 1 : quality === 1 ? 0.65 : 0.38)));
     this.field.group.children[0].visible = quality > 0;
     for (const child of this.backdrop.group.children) {
       if (child.userData.mirror) child.visible = quality > 0;
