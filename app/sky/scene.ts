@@ -204,6 +204,10 @@ export class SkyScene {
         this.facedSun = true;
       }
       this.fireworks.update(null);
+      if (Math.abs(frame.dawn - s.uDawn.value) > 0.45) {
+        s.uDawn.value = frame.dawn;
+        s.uSun.value = frame.dawn;
+      }
     }
     s.uDim.value += (frame.dim - s.uDim.value) * (this.started ? 1 - Math.exp(-dt * 6) : 1);
     this.started = true;

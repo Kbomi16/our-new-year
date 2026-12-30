@@ -2,28 +2,24 @@
 
 import { useLayoutEffect } from "react";
 import Sky from "../../Sky";
-import { previewHref, previewSeenKey, type PreviewMode } from "../../../lib/admin-preview";
-
-const labels: Record<PreviewMode, string> = {
-  full: "마지막 10초부터",
-  short: "짧은 연출",
-  after: "해돋이 이후",
-};
+import { previewHref, previewScenes, previewSeen, previewSeenKey, type PreviewMode } from "../../../lib/admin-preview";
 
 export default function AdminShow({ configured, mode }: { configured: boolean; mode: PreviewMode }) {
   useLayoutEffect(() => {
-    if (mode === "after") localStorage.setItem(previewSeenKey, "1");
+    if (previewSeen(mode)) localStorage.setItem(previewSeenKey, "1");
     else localStorage.removeItem(previewSeenKey);
   }, [mode]);
 
   return (
     <>
-      <Sky key={mode} allowTest allowFake={false} configured={configured} />
+      <Sky key={mode} allowTest allowFake={false} configured={configured} scenes={false} />
       <nav className="admin-preview" aria-label="연출 다시 보기">
-        {(Object.keys(labels) as PreviewMode[]).map(item => (
-          <a key={item} href={previewHref(item)} aria-current={item === mode ? "page" : undefined}>{labels[item]}</a>
+        {previewScenes.map(scene => (
+          <a key={scene.mode} className={`scene-${scene.mode}`} href={previewHref(scene.mode)} aria-current={scene.mode === mode ? "page" : undefined}>
+            {scene.label}
+          </a>
         ))}
-        <a href="/admin">관리자로</a>
+        <a className="scene-back" href="/admin">관리자로</a>
       </nav>
     </>
   );

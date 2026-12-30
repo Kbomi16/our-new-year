@@ -1,12 +1,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Group, Points, ShaderMaterial } from "three";
+import { fireworkPlan, type FireworkBurst } from "../../lib/fireworks";
 import { seeded } from "../../lib/random";
 import type { Shared } from "./backdrop";
-
-const palette = [
-  [1, 0.84, 0.5], [1, 0.84, 0.5], [1, 1, 0.96], [1, 1, 0.96], [1, 0.92, 0.72], [1, 0.96, 0.86],
-];
-
-type Burst = { at: number; azimuth: number; altitude: number; color: number[]; count: number; seed: number };
 
 /**
  * 폭죽 하나를 입자 묶음으로 미리 만들어 두고, 시각에 따라 셰이더가 꼬리, 퍼짐, 떨어짐을 계산합니다.
@@ -16,14 +11,13 @@ export class Fireworks {
   readonly group = new Group();
   private points: Points;
   private mirror: Points;
-  private bursts: Burst[] = [];
-  private perBurst: number;
+  private bursts: FireworkBurst[] = [];
   private shared: Shared;
   private start = -1;
 
   constructor(shared: Shared, mobile: boolean) {
     this.shared = shared;
-    this.perBurst = mobile ? 70 : 120;
+    this.mobile = mobile;
     this.points = new Points(new BufferGeometry(), this.material(false));
     this.mirror = new Points(this.points.geometry, this.material(true));
     this.points.frustumCulled = this.mirror.frustumCulled = false;
@@ -32,6 +26,8 @@ export class Fireworks {
     this.group.add(this.mirror, this.points);
     this.points.visible = this.mirror.visible = false;
   }
+
+  private mobile: boolean;
 
   private material(mirror: boolean) {
     return new ShaderMaterial({
@@ -46,44 +42,48 @@ export class Fireworks {
         uniform float uShow, uPixel, uMirror;
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vKind;
         void main() {
           float t = uShow - aStart;
           vec3 world = position;
           float alpha = 0.0;
-          float size = 1.8;
+          float size = 2.4;
           if (aKind < 0.5) {
-            // 올라가는 꼬리
-            float rise = clamp(t / 1.1, 0.0, 1.0);
-            world.y = mix(-2.0, position.y, rise) - aSeed * 6.0 * rise;
-            alpha = t > 0.0 && t < 1.1 ? (1.0 - aSeed) * 0.8 : 0.0;
-            size = 1.5;
-          } else if (t >= 1.1) {
-            float age = t - 1.1;
+            float rise = clamp(t / 1.05, 0.0, 1.0);
+            world.y = mix(-4.0, position.y, rise) - aSeed * 8.0 * rise;
+            alpha = t > 0.0 && t < 1.05 ? (1.0 - aSeed * 0.7) * 0.95 : 0.0;
+            size = 2.2;
+          } else if (t >= 1.05) {
+            float age = t - 1.05;
             float life = aLife;
-            world += aVelocity * age * (1.0 - age * 0.12);
-            world.y -= 4.2 * age * age;
+            world += aVelocity * age * (1.0 - age * 0.1);
+            world.y -= 3.6 * age * age;
             alpha = clamp(1.0 - age / life, 0.0, 1.0);
-            alpha *= 0.75 + 0.25 * sin(age * 30.0 + aSeed * 40.0);
-            size = 2.1 * (0.7 + 0.3 * alpha);
+            alpha *= 0.7 + 0.3 * sin(age * 26.0 + aSeed * 40.0);
+            size = 3.1 * (0.65 + 0.45 * alpha);
           }
           if (uMirror > 0.5) {
             world.y = -world.y;
-            alpha *= 0.35;
+            alpha *= 0.42;
           }
           vec4 view = viewMatrix * vec4(world, 1.0);
           gl_Position = projectionMatrix * view;
           gl_PointSize = size * uPixel * 1500.0 / max(-view.z, 1.0);
           vColor = color;
           vAlpha = alpha;
+          vKind = aKind;
         }`,
       fragmentShader: `
         uniform float uDim;
         varying vec3 vColor;
         varying float vAlpha;
+        varying float vKind;
         void main() {
           float r = length(gl_PointCoord - 0.5) * 2.0;
-          float a = pow(max(1.0 - r, 0.0), 1.35) * vAlpha;
-          gl_FragColor = vec4(vColor * min(1.0, a * 1.4) * uDim, a);
+          float core = pow(max(1.0 - r, 0.0), 1.15);
+          float halo = pow(max(1.0 - r, 0.0), 2.4) * (vKind < 0.5 ? 0.35 : 0.7);
+          float a = (core + halo) * vAlpha;
+          gl_FragColor = vec4(vColor * min(1.0, a * 1.7) * uDim, a);
         }`,
       vertexColors: true,
     });
@@ -93,25 +93,13 @@ export class Fireworks {
   begin(show: number, facing: number) {
     if (this.start === show) return;
     this.start = show;
-    const random = seeded(`fireworks-${Math.round(facing * 10)}`);
-    this.bursts = [];
-    for (let i = 0; i < 18; i++) {
-      const at = 0.15 + i * 0.38 + random() * 0.12;
-      this.bursts.push({
-        at,
-        azimuth: at > 5 ? (random() - 0.5) * 0.38 : facing + (random() - 0.5) * 0.38,
-        altitude: 0.28 + random() * 0.34,
-        color: palette[Math.floor(random() * palette.length)],
-        count: this.perBurst,
-        seed: random(),
-      });
-    }
+    this.bursts = fireworkPlan(this.mobile, facing);
     this.build();
     this.points.visible = this.mirror.visible = true;
   }
 
   private build() {
-    const total = this.bursts.reduce((sum, burst) => sum + burst.count + 14, 0);
+    const total = this.bursts.reduce((sum, burst) => sum + burst.count + burst.trail, 0);
     const position = new Float32Array(total * 3), velocity = new Float32Array(total * 3), color = new Float32Array(total * 3);
     const start = new Float32Array(total), life = new Float32Array(total), kind = new Float32Array(total), seed = new Float32Array(total);
     let k = 0;
@@ -121,21 +109,22 @@ export class Fireworks {
       const cx = Math.cos(burst.altitude) * Math.sin(burst.azimuth) * r;
       const cy = Math.sin(burst.altitude) * r;
       const cz = -Math.cos(burst.altitude) * Math.cos(burst.azimuth) * r;
-      for (let i = 0; i < 14; i++, k++) {
+      for (let i = 0; i < burst.trail; i++, k++) {
         position.set([cx, cy, cz], k * 3);
-        color.set([1, 0.85, 0.6], k * 3);
+        color.set([1, 0.86, 0.62], k * 3);
         start[k] = burst.at;
         kind[k] = 0;
-        seed[k] = i / 14;
+        seed[k] = i / burst.trail;
       }
       for (let i = 0; i < burst.count; i++, k++) {
         const u = random() * 2 - 1, a = random() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-        const speed = 26 + random() * 22;
+        const speed = 34 + random() * 28;
         position.set([cx, cy, cz], k * 3);
         velocity.set([Math.cos(a) * s * speed, u * speed, Math.sin(a) * s * speed], k * 3);
-        color.set(burst.color, k * 3);
+        const tint = random() > 0.82 ? [1, 0.97, 0.9] : burst.color;
+        color.set(tint, k * 3);
         start[k] = burst.at;
-        life[k] = 1.6 + random() * 1.1;
+        life[k] = 1.9 + random() * 1.3;
         kind[k] = 1;
         seed[k] = random();
       }
