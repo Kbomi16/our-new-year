@@ -461,11 +461,13 @@ export default function Sky({ allowTest, allowFake, configured, scenes = true }:
                 </div>
               </>
               : <Button variant="primary" onClick={mine.hung ? findMine : begin}>{mine.hung ? "내 별 보러 가기" : "소원 남기기"}</Button>}
-          <footer className="site-foot">
-            <a href="https://linktr.ee/kbomi16" target="_blank" rel="noreferrer">linktr.ee/kbomi16</a>
-            <InstallApp />
-          </footer>
         </div>}
+
+      {visible && !sheetOpen &&
+        <footer className="site-foot">
+          <a href="https://linktr.ee/kbomi16" target="_blank" rel="noopener noreferrer">linktr.ee/kbomi16</a>
+          <InstallApp />
+        </footer>}
 
       {visible && flat && step === "home" &&
         <section className="flat-list" aria-label="소원 목록">
